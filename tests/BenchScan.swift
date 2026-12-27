@@ -12,12 +12,7 @@ import WmSelfTests
 // doing less work.
 enum BenchScan {
     static func run(_ arguments: [String]) -> Int32 {
-        var iterations = 50
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 50)
         var total: [Double] = []
         var copies: [Double] = []
         var parses: [Double] = []
@@ -37,10 +32,6 @@ enum BenchScan {
             copies.append((afterCopy - start) * 1000)
             parses.append((afterParse - afterCopy) * 1000)
             parsed = windows?.count ?? -1
-        }
-        func median(_ values: [Double]) -> Double {
-            let ordered = values.sorted()
-            return ordered[ordered.count / 2]
         }
         func p90(_ values: [Double]) -> Double {
             let ordered = values.sorted()
@@ -97,26 +88,15 @@ enum BenchScan {
     // fixture engine: the 10 Hz pointer poll (pointer location + the focus
     // hit test it runs) and the primary-display flip height the location needs.
     static func runTick(_ arguments: [String]) -> Int32 {
-        var iterations = 2000
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 2000)
         let (engine, _, ids, _) = Bench.buildFixture(windows: 30)
         guard let first = engine.catalog.records[ids[0]] else { return 1 }
         let point = Point(x: first.frame.x + 5, y: first.frame.y + 5)
-        func median(_ values: [Double]) -> Double {
-            let ordered = values.sorted()
-            return ordered[ordered.count / 2]
-        }
         var location: [Double] = []
         var screens: [Double] = []
         var tick: [Double] = []
         var map: [Double] = []
         var scan: [Double] = []
-        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
-        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
         let probe = first.windowID
         for _ in 0..<iterations {
             var start = now()
@@ -147,12 +127,7 @@ enum BenchScan {
     // Settle probes read a handful of frames back from the window server after a
     // write; the cost of that read is on the placement latency path.
     static func runProbe(_ arguments: [String]) -> Int32 {
-        var iterations = 200
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 200)
         guard let one = AXKernel.windowList()?.filter({ $0.layer == 0 && $0.onScreen }).prefix(9).map(\.id),
             !one.isEmpty
         else {
@@ -171,10 +146,6 @@ enum BenchScan {
                 if frames.isEmpty { samples[samples.count - 1] = -1 }
             }
             return samples
-        }
-        func median(_ values: [Double]) -> Double {
-            let ordered = values.sorted()
-            return ordered[ordered.count / 2]
         }
         let singleSamples = timeSet(single)
         let batchSamples = timeSet(batch)
@@ -195,20 +166,9 @@ enum BenchScan {
     // facts of its target on every frame. This probe times both on a fixture engine,
     // with the pointer read replaced by a constant and with the real read.
     static func runDecoration(_ arguments: [String]) -> Int32 {
-        var iterations = 2000
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 2000)
         let (engine, _, ids, _) = Bench.buildFixture(windows: 30)
         guard let target = ids.first else { return 1 }
-        func median(_ values: [Double]) -> Double {
-            let ordered = values.sorted()
-            return ordered[ordered.count / 2]
-        }
-        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
-        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
         var constant: [Double] = []
         var read: [Double] = []
         var facts: [Double] = []
@@ -241,12 +201,7 @@ enum BenchScan {
     // With tracing on, every traced line is written before the call returns. This
     // probe times one line into a throwaway fixture destination.
     static func runStatus(_ arguments: [String]) -> Int32 {
-        var iterations = 200
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 200)
         let (engine, _, _, _) = Bench.buildFixture(windows: 30)
         var total: UInt64 = 0
         var preflight: UInt64 = 0
@@ -275,14 +230,8 @@ enum BenchScan {
     }
 
     static func runFrontmost(_ arguments: [String]) -> Int32 {
-        var iterations = 200
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 200)
         let (engine, _, _, _) = Bench.buildFixture(windows: 1)
-        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
         var engineTimes: [Double] = []
         var rawTimes: [Double] = []
         var objectTimes: [Double] = []
@@ -292,10 +241,9 @@ enum BenchScan {
         var misses = 0
         var first: NSRunningApplication?
         var sameInstance = true
-        var cold = 0.0
-        var coldStart = now()
+        let coldStart = now()
         _ = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        cold = Double(now() - coldStart) / 1_000
+        let cold = Double(now() - coldStart) / 1_000
         for _ in 0..<iterations {
             var start = now()
             if engine.currentFrontmostPid() == nil { misses += 1 }
@@ -329,12 +277,7 @@ enum BenchScan {
     }
 
     static func runTrace(_ arguments: [String]) -> Int32 {
-        var iterations = 2000
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            iterations = value
-        }
+        let iterations = iterations(arguments, default: 2000)
         let directory = NSTemporaryDirectory() + "wm-bench-trace-\(getpid())"
         guard (try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)) != nil
         else { return 1 }
@@ -342,11 +285,6 @@ enum BenchScan {
         Trace.destinationOverride = Trace.Destination(
             directory: directory, byteCap: 1 << 30, generations: 1, isFixture: true)
         defer { Trace.destinationOverride = nil }
-        func median(_ values: [Double]) -> Double {
-            let ordered = values.sorted()
-            return ordered[ordered.count / 2]
-        }
-        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
         var lines: [Double] = []
         lines.reserveCapacity(iterations)
         Trace.log("bench trace warm line")
@@ -359,7 +297,7 @@ enum BenchScan {
         print(
             String(
                 format: "trace iterations=%d line=%.2fus bytes=%d work=%d errors=0",
-                iterations, median(lines), bytes ?? 0, iterations
+                iterations, median(lines), bytes, iterations
             )
         )
         return 0
@@ -470,7 +408,7 @@ enum BenchScan {
             let start = now()
             engine.notePointerEvent(point)
             let afterNote = now()
-            let monitorFrames = engine.store.monitors.map(\.frame)
+            let monitorFrames = engine.store.monitorFrames
             let afterFrames = now()
             _ = engine.focusWindow(at: point)
             let afterFocus = now()

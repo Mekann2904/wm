@@ -17,7 +17,7 @@ Run `wm usage` to see what your build supports. Prefix each command below with `
 | `columns <2\|3\|4\|next\|prev> [--monitor DISPLAY_ID]` | Change the number of visible columns |
 | `grid off`, `grid on` | Switch between free placement and tiling |
 | `close` | Close the focused window |
-| `prepare-restart` | Bring parked windows back before restarting |
+| `prepare-restart` | Save state and keep parked windows parked for the next daemon |
 
 Each display has its own workspaces. Turning the grid off saves the column order. Turn it back on to restore the layout. New windows appear at the end.
 
@@ -61,10 +61,10 @@ visible-columns = 3
 inner-gap = 8
 
 [animation]
-duration-ms = 180
+duration-ms = 80
 ```
 
-Choose 2, 3, or 4 columns. Set `duration-ms` to 0 for instant transitions. See the [full key list](../README.md#configuration-keys).
+Choose 2, 3, or 4 columns. Set `duration-ms` between 0 and 100. Use 0 for instant transitions. See the [full key list](../README.md#configuration-keys).
 
 Run `wm --config PATH check-config` to validate a file. Use `wm reload-config` to reread the current file. Restart the daemon to select another file.
 

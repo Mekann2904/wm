@@ -113,6 +113,20 @@ extension SelfTest {
         }
         let placement = saved.monitors[0].workspaces[0].floating[0]
 
+        var invalid = placement
+        invalid.id = 0
+        var zeroFloat = saved
+        zeroFloat.monitors[0].workspaces[0].floating.append(invalid)
+        check(!boot().restore(from: zeroFloat), "restore refuses a floating window with id zero")
+
+        var zeroPin = saved
+        zeroPin.monitors[0].pinned.append(invalid)
+        check(!boot().restore(from: zeroPin), "restore refuses a pinned window with id zero")
+
+        var zeroFrame = saved
+        zeroFrame.lastApplied.append(.init(id: 0, box: placement.frame))
+        check(!boot().restore(from: zeroFrame), "restore refuses an applied frame with window id zero")
+
         var floatedTwice = saved
         floatedTwice.monitors[0].workspaces[0].floating = [placement, placement]
         check(StatePersistence.rejection(of: floatedTwice) != nil && !boot().restore(from: floatedTwice),
@@ -145,6 +159,24 @@ extension SelfTest {
                 && abs((multiGroup?.rowShares[0][1] ?? 0) - 0.8) < 0.001,
             "liveFiltered hands a gone stacked window's share to its neighbour, as a removal does at run time"
         )
+        let stack: [WindowId] = [10, 11, 12, 13, 14, 15, 16]
+        let weights = [0.1, 0.05, 0.2, 0.15, 0.25, 0.05, 0.2]
+        var stacked = groupedSnapshot
+        stacked.monitors[0].workspaces[0].state.columns[0] = stack
+        stacked.monitors[0].workspaces[0].state.pageGroups[0].rowShares[0] = weights
+        for mask in 1..<(1 << stack.count) {
+            let live = Set(stack.indices.filter { mask & (1 << $0) != 0 }.map { stack[$0] })
+            var expected = weights
+            for slot in stack.indices.reversed() where !live.contains(stack[slot]) {
+                let removed = expected.remove(at: slot)
+                expected[min(slot, expected.count - 1)] += removed
+            }
+            let filtered = StatePersistence.liveFiltered(stacked, liveIds: live.union([40]))
+            let group = filtered.monitors[0].workspaces[0].state.pageGroups.first
+            check(group?.rowShares == [expected, [1.0]],
+                  "restored row shares match individual removals for live mask \(mask)")
+        }
+
         let singleColState = WorkspaceState(
             columns: [[10, 20]],
             focused: 10,
@@ -1214,13 +1246,12 @@ extension SelfTest {
             check(false, "fixture: the region is claimed")
             return
         }
-        func archived(_ id: Int, pid: pid_t) -> WindowRecord {
+        func archived(_ id: Int, pid: pid_t) {
             let record = WindowRecord(
                 windowID: WindowId(id), pid: pid, ownerName: "archived", title: "", classification: .tiled,
                 frame: Box(x: 10, y: 10, width: 200, height: 200), createdAt: CFAbsoluteTimeGetCurrent() - 10
             )
             engine.catalog.register(record)
-            return record
         }
         archived(701, pid: 995_001)
         archived(702, pid: 995_002)

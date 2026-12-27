@@ -127,7 +127,7 @@ extension CommandRegistry {
 /// The command parser of a build in which each word of `names` is an accepted plugin command,
 /// for a plugin's own self-test, which sees the public interface only.
 public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request? {
-    var registry = CommandRegistry(accepting: names)
+    let registry = CommandRegistry(accepting: names)
     return { registry.parse($0) }
 }
 

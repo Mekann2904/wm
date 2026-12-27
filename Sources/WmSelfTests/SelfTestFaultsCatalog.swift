@@ -352,8 +352,7 @@ extension SelfTest {
         let here = WindowId(1_610_701)
         let elsewhere = WindowId(1_610_702)
         let world = CatalogWorld(monitor: monitor, live: [here, elsewhere], basePID: 1_606_000)
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }

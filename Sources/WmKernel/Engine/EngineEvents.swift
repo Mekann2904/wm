@@ -106,6 +106,7 @@ extension Engine: KernelInbox {
         case .focusedAppChanged(let pid), .appActivated(let pid):
             focusedAppChanged(pid)
         case .minimized(let id):
+            minimizedNotices[id, default: 0] &+= 1
             minimizedConfirmed.insert(id)
             fullReconcileAsync()
         case .deminiaturized(let id):

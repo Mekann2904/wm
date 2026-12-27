@@ -288,7 +288,7 @@ extension SelfTest {
             return (engine, writer, first, second)
         }
         for mode in [TilingMode.userFloating, .gridOffFloating] {
-            let (engine, writer, first, second) = world(tilingMode: mode)
+            let (engine, writer, first, _) = world(tilingMode: mode)
             check(engine.requestFocus(first.windowID).didApply, "focus: a floating window is asked for (\(mode.rawValue))")
             engine.focusController.hopQueue.sync {}
             let lane = ApplicationLane.of(pid: first.pid)

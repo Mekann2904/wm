@@ -53,11 +53,17 @@ extension SelfTest {
         let outside = NSPoint(x: 20, y: 28)
         var watch = BarWatch()
         let opened = watch.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: nil)
-        watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
+        let afterOpen = watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
         let closedBySecondPress = watch.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
-        watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
+        let afterSecondPress = watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
         let closedByOutsidePress = watch.step(pressed: true, rightPressed: false, at: outside, centerFrames: [center], popupFrame: popupFrame)
-        watch.step(pressed: false, rightPressed: false, at: outside, centerFrames: [center], popupFrame: popupFrame)
+        let afterOutsidePress = watch.step(pressed: false, rightPressed: false, at: outside, centerFrames: [center], popupFrame: popupFrame)
+        check(
+            [afterOpen, afterSecondPress, afterOutsidePress].allSatisfy {
+                !$0.leftEdge && !$0.rightEdge && $0.openSlot == nil && !$0.close
+            },
+            "releasing the mouse sends no press and leaves the popup alone"
+        )
         var suppressed = BarWatch()
         suppressed.suppressNextOpen()
         let suppressedPress = suppressed.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: nil)

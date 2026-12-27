@@ -169,7 +169,7 @@ func zenSettingsRules(_ test: inout SelfTest) {
 
 func zenStateRules(_ test: inout SelfTest) {
     let made = ZenFixture(&test)
-    let host = made.host, monitor = made.monitor, workspaces = made.workspaces
+    let monitor = made.monitor, workspaces = made.workspaces
     defer { try? FileManager.default.removeItem(at: made.directory) }
     let pins = made.feature.pins
     test.check(feature(made).zen(["on"]).ok, "zen on succeeds")

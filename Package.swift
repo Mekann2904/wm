@@ -66,6 +66,10 @@ func targets(_ name: String, directory: String, under root: String) -> [Target] 
 let pluginTargets: [Target] = plugins.flatMap { targets($0, directory: $0, under: "plugins") }
 let fixtureTargets: [Target] = targets("Fixture", directory: "fixture-plugin", under: "tests")
 
+let testScripts = (try FileManager.default.contentsOfDirectory(
+    atPath: pluginsRoot.deletingLastPathComponent().appendingPathComponent("tests").path
+)).filter { $0.hasSuffix(".sh") || $0.hasSuffix(".nix") }
+
 let package = Package(
     name: "wm",
     platforms: [.macOS(.v14)],
@@ -100,7 +104,7 @@ let package = Package(
             exclude: [
                 "WmCoreTests", "fixture-plugin", "RuntimeLatencyMonitor.swift", "pan-bleed.swift",
                 "grid-off-focus.swift", "ring-drag-capture.swift",
-            ]
+            ] + testScripts
         ),
     ] + pluginTargets + fixtureTargets
 )

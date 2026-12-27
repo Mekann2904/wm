@@ -282,7 +282,7 @@ extension SelfTest {
             let plugin = LifetimeClaimant()
             let controller = ScriptedTransitions()
             let layoutPins = StaticLayoutPins()
-            _ = engine.serving("lifecycle") {
+            engine.serving("lifecycle") {
                 _ = host.claim(layoutExtension: plugin)
                 _ = host.claim(inputExtension: plugin)
                 _ = host.claim(overview: plugin)

@@ -170,7 +170,8 @@ extension SelfTest {
                 width: opened.width + (target.width - opened.width) * t,
                 height: opened.height + (target.height - opened.height) * t
             )
-            engine.dispatchFrame(id: newcomerID, frame: frame, on: monitor.id)
+            check(engine.dispatchFrame(id: newcomerID, frame: frame, on: monitor.id),
+                  "open glide: the engine accepts frame \(step) for the new window")
             settleOpenReassert([fixture])
         }
         let during = probe.writes(newcomerID)

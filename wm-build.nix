@@ -84,9 +84,7 @@ let
   settingsSchemaPath = ./wm-settings.nix;
   inTreeRows = ''
     python3 tools/plugin-list.py --check
-    python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
-    python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
-    python3 tools/plugin-list.py --emit-optional-suites > Sources/WmSelfTests/OptionalSuites.swift
+    python3 tools/plugin-list.py --write
     # The in-tree modules are the rows of tools/targets.tsv, in dependency order; target-gate.py
     # holds the table to the targets of Package.swift. A row flagged public has its module emitted
     # into modules/public, the only directory a plugin's search path names; a row flagged kit is

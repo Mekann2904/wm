@@ -85,15 +85,14 @@ Plugins can import `WmCore` and `WmWidgets`, not the kernel or other plugins. Ke
 
 1. Add tests under `Tests/`. Register them in an `extension Feature: PluginSelfTests`. See the [fixture tests](../tests/fixture-plugin/Tests/).
 2. Add the module name to the built-in list in the [README](../README.md#four-ways-to-take-it).
-3. Refresh SwiftPM’s directory list and regenerate the installed plugins:
+3. Regenerate the plugin registrations and their test suites. Run these commands without `WM_PLUGINS` or `WM_BAR` set:
 
 ```sh
-swift package purge-cache
+python3 tools/plugin-list.py --write
 python3 tools/plugin-list.py --check
-python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
 ```
 
-4. Run the [self-tests](#build-and-test) and `python3 tools/layer-gate.py`. Commit the generated Swift file with the plugin.
+4. Run the [self-tests](#build-and-test) and `python3 tools/layer-gate.py`. Commit the changed registration files with the plugin.
 
 For an external plugin, use `pluginSources` instead of adding it to this repository. See the [Nix examples](../README.md#four-ways-to-take-it).
 

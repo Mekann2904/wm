@@ -24,7 +24,7 @@ package final class LayoutPins {
 
 extension Engine {
     @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
-        guard let owner = pluginBeingServed else {
+        guard pluginBeingServed != nil else {
             refusePluginRegistration(
                 "\(type(of: provider)) refused: a plugin registers its layout override while it is constructed"
             )

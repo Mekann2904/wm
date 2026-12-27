@@ -385,7 +385,6 @@ extension SelfTest {
             var shown = record.frame
             var lastWritten = record.frame
             var probes = 0
-            var settled = false
             var positionWrites = 0
             SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
                 guard record.windowID == id else { return true }
@@ -412,7 +411,6 @@ extension SelfTest {
                     height: shown.height + (lastWritten.height - shown.height) / 3
                 )
                 probes += 1
-                settled = FrameApplier.verificationMatch(lastWritten, shown)
                 return [id: shown]
             }
 
@@ -423,12 +421,13 @@ extension SelfTest {
             writeLock.lock()
             let writes = positionWrites
             let probeCount = probes
+            let settled = FrameApplier.verificationMatch(target, shown)
             writeLock.unlock()
             let accepted = engine.applier.acceptedConstraints()[id]
             let verifying = engine.applier.unsettledWrites().verifying.contains(id)
             check(
-                writes == 1 && accepted == nil && !verifying,
-                "an animating window is verified once it settles without a rewrite (probes \(probeCount), position writes \(writes), accepted \(accepted != nil), verifying \(verifying))"
+                settled && writes == 1 && accepted == nil && !verifying,
+                "an animating window is verified once it settles without a rewrite (settled \(settled), probes \(probeCount), position writes \(writes), accepted \(accepted != nil), verifying \(verifying))"
             )
         }
 

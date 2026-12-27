@@ -34,8 +34,7 @@ extension SelfTest {
             id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let first = Self.lifecycleRecord(991_001, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 7)
@@ -237,8 +236,7 @@ extension SelfTest {
             id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
             frame: Box(x: 1000, y: 0, width: 1000, height: 800)
         )
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         Self.scriptedPlatform(of: engine).pointer = { Point(x: 1200, y: 200) }

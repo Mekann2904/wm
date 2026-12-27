@@ -482,7 +482,6 @@ package final class WindowChangeInterpreter {
             return
         }
         guard let location = engine.tiledAssignment(of: id),
-            let monitor = engine.store.monitor(with: location.monitor),
             let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
         else { return }
         resizeOriginState[id] = ResizeOrigin(

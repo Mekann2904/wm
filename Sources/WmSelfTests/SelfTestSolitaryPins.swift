@@ -14,7 +14,6 @@ extension SelfTest {
 
         init(config: Config, monitor: MonitorInfo, workspaceCount: Int = 1, windows: [WindowId], columns: [[WindowId]]) {
             self.monitor = monitor
-            var config = config
             let engine = SelfTest.isolatedEngine(config: config, monitors: [monitor])
             for id in windows {
                 engine.catalog.register(
@@ -25,7 +24,6 @@ extension SelfTest {
                     )
                 )
             }
-            _ = config
             if workspaceCount > 1 { _ = engine.store.selectWorkspace(id: 2, for: monitor.id) }
             engine.store.setActiveWorkspace(index: 0, for: monitor.id)
             workspaces = engine.store.workspaces(for: monitor.id)

@@ -132,7 +132,7 @@ extension SelfTest {
               "a closed overview holds no picture")
         let closed = (Self.statusField(engine, "overview") as? [String: Any])?["captures"] as? [[String: Any]]
         check(closed?.isEmpty == true, "a status reply after a close reports no card")
-        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+        engine.serving("recorder") { engine.release(overview: outlet) }
     }
 
     /// The overlay is invisible until its content is ready. A focus queued before the open, by the
@@ -191,7 +191,7 @@ extension SelfTest {
         check(outlet.asks.frames == [floating.windowID] && outlet.asks.refusals == 1
               && engine.captureRefused.isEmpty,
               "after a close the kernel wants nothing, so nothing is news")
-        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+        engine.serving("recorder") { engine.release(overview: outlet) }
     }
 
     /// A reload while the overview presents closes the pictures; a reload while they are closed

@@ -10,8 +10,7 @@ final class BareRegion: RegionExtension {}
 extension SelfTest {
     mutating func ownershipRules() {
         let monitor = Self.isolatedDisplay(907, x: 106_000)
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.activeSpaceID = 7
@@ -115,7 +114,7 @@ extension SelfTest {
             source.regionChanged()
             inside = (fixture.askingRegion, fixture.queuedRegionEffects)
         }
-        _ = fixture.settle()
+        fixture.settle()
         check(inside?.asking == 1 && inside?.queued == 4,
               "an effect asked from inside an answer waits: three relayouts and one notice")
         check(fixture.askingRegion == 0 && fixture.queuedRegionEffects == 0,
@@ -131,10 +130,10 @@ extension SelfTest {
             source.applyFrame(stranger.windowID, box)
             queued.append(fixture.queuedRegionEffects)
         }
-        _ = fixture.settle()
+        fixture.settle()
         check(queued == [0], "the owner cannot write the frame of a window it does not hold")
         owner.windows = [stranger.windowID]
-        _ = fixture.settle()
+        fixture.settle()
         check(queued == [0, 1] && fixture.queuedRegionEffects == 0,
               "a window it holds, it writes: queued in order, run at the answer's end")
         owner.windows = []

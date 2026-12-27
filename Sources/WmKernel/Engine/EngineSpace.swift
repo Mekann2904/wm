@@ -222,7 +222,7 @@ extension Engine {
                 changed.append((monitor, old, display.id, contextWindowIDs(on: monitor.id, space: old)))
             }
         }
-        var changedIDs = Set(changed.map { $0.0.id })
+        let changedIDs = Set(changed.map { $0.0.id })
         let remappedIDs = Set(remaps.map { $0.monitor.id })
         spaceOfDisplay = snapshot.displays.mapValues(\.id)
         spaceUUIDOfDisplay = snapshot.displays.compactMapValues(\.uuid)

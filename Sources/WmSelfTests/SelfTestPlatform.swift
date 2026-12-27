@@ -255,6 +255,14 @@ extension SelfTest {
               "a premultiplied BGRA capture of the slot size is passed through")
     }
 
+    private static func picturesWithoutCapture() -> DarwinPictures {
+        let pictures = DarwinPictures()
+        #if DEBUG
+        pictures.imageTaker = { _, _, _ in nil }
+        #endif
+        return pictures
+    }
+
     mutating func overviewSeedsSnapshotsAtOpen() {
         let pictures = DarwinPictures()
         let id = WindowId(991_082)
@@ -285,7 +293,7 @@ extension SelfTest {
     /// until the image lands. A card without an image is not fresh, or the reveal gate lets the
     /// overview show with every card blank. (Dec 18: an empty card counted as fresh.)
     mutating func anEmptyCardIsNotFresh() {
-        let pictures = DarwinPictures()
+        let pictures = Self.picturesWithoutCapture()
         let id = WindowId(991_085)
         pictures.want(PictureWant(
             cards: [id: PictureCard(slot: PictureSize(width: 120, height: 80))], order: [id], frameIntervalMs: 33))
@@ -360,7 +368,7 @@ extension SelfTest {
             check(false, "the card is the machine's capture")
             return
         }
-        capture.store(Self.pixelFrame(width: 120, height: 80, fill: 90))
+        check(capture.store(Self.pixelFrame(width: 120, height: 80, fill: 90)), "the stream stores a complete frame")
         guard let streamed = capture.image() else {
             check(false, "a stream frame gives the card an image")
             return
@@ -533,7 +541,7 @@ extension SelfTest {
     }
 
     /// A frame of one colour, in the layout the streams deliver.
-    static func pixelFrame(width: Int, height: Int, fill: UInt8, rowAlignment: Int = 1) -> CVPixelBuffer {
+    static func pixelFrame(width: Int, height: Int, fill: UInt8, alpha: UInt8 = 255, rowAlignment: Int = 1) -> CVPixelBuffer {
             var buffer: CVPixelBuffer?
             let attributes: [CFString: Any] = [
                 kCVPixelBufferIOSurfacePropertiesKey: [:],
@@ -542,15 +550,16 @@ extension SelfTest {
             CVPixelBufferCreate(
                 nil, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer
             )
-            let pixelBuffer = buffer!
-            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            guard let pixelBuffer = buffer, CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else {
+                preconditionFailure("fixture: CoreVideo allocates and locks the frame")
+            }
             let base = CVPixelBufferGetBaseAddress(pixelBuffer)!.assumingMemoryBound(to: UInt8.self)
             let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
             for row in 0..<height {
                 for column in 0..<width {
                     let at = base + row * rowBytes + column * 4
                     for component in 0..<3 { at[component] = fill }
-                    at[3] = 255
+                    at[3] = alpha
                 }
             }
             CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
@@ -574,14 +583,14 @@ extension SelfTest {
             windowID: 77, pixelWidth: 4, pixelHeight: 2, streamWidth: 4, streamHeight: 2
         )
         check(card.withImage { $0.width } == nil, "a card without a frame has no image")
-        card.store(Self.pixelFrame(width: 4, height: 2, fill: 200))
+        check(card.store(Self.pixelFrame(width: 4, height: 2, fill: 200)), "the first frame is accepted")
         guard let first = card.image() else {
             check(false, "a frame gives the card an image")
             return
         }
         check(first.width == 4 && first.height == 2, "a frame is stored at the card's size")
         check(pixel(first, x: 1, y: 1) == [200, 200, 200, 255], "the image shows the frame's pixels")
-        card.store(Self.pixelFrame(width: 4, height: 2, fill: 40, rowAlignment: 64))
+        check(card.store(Self.pixelFrame(width: 4, height: 2, fill: 40, rowAlignment: 64)), "a padded frame is accepted")
         check(
             pixel(first, x: 1, y: 1) == [200, 200, 200, 255],
             "a retained image keeps its pixels while a newer frame lands"
@@ -595,12 +604,30 @@ extension SelfTest {
             "the next frame fills its buffer, rows wider than its pixels included"
         )
         check(card.withImage { $0.width } == 4, "a draw under the card's lock sees the image")
-        card.store(Self.pixelFrame(width: 8, height: 4, fill: 90))
+        check(card.store(Self.pixelFrame(width: 8, height: 4, fill: 90)), "a scaled frame is accepted")
         let scaled = card.image()
         check(scaled?.width == 4 && scaled?.height == 2, "a frame of another size is scaled to the card")
         if let scaled, let component = pixel(scaled, x: 2, y: 1).first {
             check(abs(Int(component) - 90) <= 1, "the scaled frame keeps its colour")
         }
+        let reused = DarwinPictures.WindowCapture(
+            windowID: 78, pixelWidth: 4, pixelHeight: 2, streamWidth: 4, streamHeight: 2
+        )
+        check(reused.store(Self.pixelFrame(width: 4, height: 2, fill: 180))
+            && reused.store(Self.pixelFrame(width: 4, height: 2, fill: 40))
+            && reused.store(Self.pixelFrame(width: 8, height: 4, fill: 0, alpha: 0)),
+            "two opaque frames and one transparent frame are accepted")
+        let clear = reused.withImage { pixel($0, x: 2, y: 1) } ?? []
+        check(clear == [0, 0, 0, 0], "a scaled transparent frame replaces old pixels (got \(clear))")
+
+        var unsupported: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 8, 4, kCVPixelFormatType_32ARGB, nil, &unsupported)
+        guard let unsupported else {
+            check(false, "fixture: CoreVideo allocates an ARGB frame")
+            return
+        }
+        check(!card.store(unsupported), "an unsupported frame returns no success to report")
+        check(card.image() === scaled, "an unsupported frame must not replace the last complete image")
         card.store(Self.plainImage(width: 4, height: 2))
         check(card.image()?.width == 4, "a seed or first image still stores as its own image")
     }
@@ -670,7 +697,7 @@ extension SelfTest {
             func pictureArrived(_ id: WindowId) { arrived.append(id) }
             func pictureRefused(_ id: WindowId) { refused.append(id) }
         }
-        let pictures = DarwinPictures()
+        let pictures = Self.picturesWithoutCapture()
         let refused = WindowId(991_083)
         let imaged = WindowId(991_084)
         let log = Arrivals()
@@ -706,12 +733,14 @@ extension SelfTest {
             func pictureArrived(_ id: WindowId) { arrived.append(id) }
             func pictureRefused(_ id: WindowId) { refused.append(id) }
         }
-        let pictures = DarwinPictures()
+        let pictures = Self.picturesWithoutCapture()
         let log = Arrivals()
         pictures.arrivals = log
         let id = WindowId(991_085)
         let image = Self.plainImage(width: 120, height: 80)
-        let open = PictureWant(cards: [id: PictureCard()], order: [id], frameIntervalMs: 33, stage: .open(seeds: [:]))
+        let removed = WindowId(991_086)
+        let open = PictureWant(cards: [id: PictureCard(), removed: PictureCard()], order: [id, removed],
+                               frameIntervalMs: 33, stage: .open(seeds: [:]))
         let closed = PictureWant(cards: [:], order: [], frameIntervalMs: 33, stage: .closed)
         pictures.want(open)
         let first = pictures.openGeneration
@@ -726,10 +755,34 @@ extension SelfTest {
               "a seed, a frame and a refusal of the earlier open land nowhere in the next")
         pictures.seedsLanded([(id, image)], generation: pictures.openGeneration)
         check(pictures.picture(id)?.image() === image, "a seed of this open lands")
+        guard let card = pictures.picture(id) as? DarwinPictures.WindowCapture else {
+            check(false, "fixture: the open registers the card")
+            return
+        }
+        let frame = Self.pixelFrame(width: 4, height: 2, fill: 40)
+        _ = card.resize(storedWidth: 0, storedHeight: 2, streamWidth: 4, streamHeight: 2)
+        check(!card.store(frame), "an empty destination cannot accept a frame")
+        let failed = pictures.status().first { $0.id == id }
+        check(failed?.frames == 0 && failed?.firstFrameMs == nil && card.image() === image,
+              "a failed copy keeps the seed and does not count as the first frame")
+        _ = card.resize(storedWidth: 4, storedHeight: 2, streamWidth: 4, streamHeight: 2)
+        check(card.store(frame), "a valid destination accepts the next frame")
+        let stored = pictures.status().first { $0.id == id }
+        check(stored?.frames == 1 && stored?.firstFrameMs != nil, "the first successful copy counts exactly once")
         pictures.frameLanded(id, generation: pictures.openGeneration)
         pictures.firstImageLanded(id, image: nil, open: nil, generation: pictures.openGeneration)
         check(log.arrived == [id, id] && log.refused.isEmpty,
               "the seed and the frame of this open are news, and a card that holds an image is not refused")
+
+        pictures.want(PictureWant(cards: [id: PictureCard()], order: [id], frameIntervalMs: 33))
+        let generation = pictures.openGeneration
+        pictures.firstImageLanded(removed, image: nil, open: nil, generation: generation)
+        pictures.seedsLanded([(removed, image)], generation: generation)
+        pictures.firstImageLanded(removed, image: image, open: nil, generation: generation)
+        pictures.frameLanded(removed, generation: generation)
+        check(!pictures.ready().contains(removed), "a late seed cannot restore a removed card")
+        check(log.arrived == [id, id] && log.refused.isEmpty,
+              "removed cards send no more callbacks (arrived \(log.arrived), refused \(log.refused))")
         pictures.want(closed)
     }
 

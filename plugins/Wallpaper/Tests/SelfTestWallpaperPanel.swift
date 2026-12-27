@@ -259,18 +259,22 @@ func wallpaperThumbnailStoreRules(_ test: inout SelfTest) {
     // The picker keeps a thumbnail for as long as its file is listed and its listing stands: a
     // file that left the directory or a directory that changed released nothing (Dec 18).
     let store = ThumbnailStore()
-    _ = store.beginListing(["/a", "/b"])
-    let first = store.generation
+    let first = store.beginListing(["/a", "/b"])
     let image = NSImage(size: NSSize(width: 2, height: 1))
-    store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 1), image: image), for: "/a", generation: first)
-    store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 2), image: image), for: "/b", generation: first)
+    let thumbnail = ThumbnailStore.Thumbnail(modifiedAt: Date(timeIntervalSince1970: 1), image: image)
+    let late = ThumbnailStore.Thumbnail(modifiedAt: Date(timeIntervalSince1970: 3), image: image)
+    test.check(store.keep(thumbnail, for: "/a", generation: first), "the current listing accepts a thumbnail")
+    test.check(store.keep(thumbnail, for: "/b", generation: first), "the current listing accepts a second path")
     test.check(Set(store.images.keys) == ["/a", "/b"], "fixture: two thumbnails are kept")
-    _ = store.beginListing(["/a"])
+    let closing = store.beginListing(["/a"])
     test.check(Set(store.images.keys) == ["/a"], "a thumbnail of a file no longer listed is released")
-    let closing = store.generation
+    test.check(
+        !store.keep(late, for: "/a", generation: first),
+        "relisting the same path rejects a late decode from the previous listing"
+    )
     store.close()
     test.check(
-        !store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 3), image: image), for: "/a", generation: closing),
+        !store.keep(late, for: "/a", generation: closing),
         "a thumbnail decoded for a listing that ended is not kept"
     )
     test.check(

@@ -103,7 +103,7 @@ extension SelfTest {
         engine.setOverview(open: false, monitorID: nil)
         check(engine.registrationCounts == RegistrationCounts(observers: 0, streams: 0),
               "a close leaves no stream (\(engine.registrationCounts.streams))")
-        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+        engine.serving("recorder") { engine.release(overview: outlet) }
 
         check(RegistrationCounts(observers: 1, streams: 0).leakLine
               == "[wm] stopped with observers=1 streams=0 still registered",
@@ -429,7 +429,7 @@ extension SelfTest {
         check(engine.catalog.records[missed.windowID] != nil,
               "a focus report for a window the kernel holds no record of asks its application for the window and adopts it (record \(engine.catalog.records[missed.windowID] != nil))")
         check(engine.focusedWindowID == missed.windowID,
-              "the adopted window takes the focus as the frontmost application's focused one (focus \(engine.focusedWindowID))")
+              "the adopted window takes the focus as the frontmost application's focused one (focus \(String(describing: engine.focusedWindowID)))")
     }
 
     mutating func anApplicationWithoutRecordsThatTakesFocusGetsALaunchProbe() {
@@ -534,9 +534,9 @@ extension SelfTest {
             asks.append(attributes)
             return attributes.map { attribute in
                 switch attribute {
-                case kAXRoleAttribute as String: kAXWindowRole as String
-                case kAXSubroleAttribute as String: subrole
-                case kAXTitleAttribute as String: "a title"
+                case (kAXRoleAttribute): kAXWindowRole as String
+                case (kAXSubroleAttribute): subrole
+                case (kAXTitleAttribute): "a title"
                 default: nil
                 }
             }
@@ -584,8 +584,8 @@ extension SelfTest {
             asks.append(attributes)
             return attributes.map { attribute in
                 switch attribute {
-                case kAXRoleAttribute as String: kAXWindowRole as String
-                case kAXSubroleAttribute as String: kAXStandardWindowSubrole as String
+                case (kAXRoleAttribute): kAXWindowRole as String
+                case (kAXSubroleAttribute): kAXStandardWindowSubrole as String
                 default: nil
                 }
             }

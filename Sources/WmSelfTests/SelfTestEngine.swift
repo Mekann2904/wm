@@ -557,7 +557,7 @@ extension SelfTest {
             check(false, "the work area's parking corner is inside the drop area and plans")
         }
 
-        let (offPage, offPageWorkspace) = fixture()
+        let (offPage, _) = fixture()
         offPage.pan(monitorID: monitor.id, direction: -1)
         let before = offPage.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
@@ -2748,8 +2748,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -2808,8 +2807,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        var config = Config()
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         func record(_ id: Int) -> WindowRecord {
             WindowRecord(
@@ -2842,9 +2840,8 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        var config = Config()
         var now: CFAbsoluteTime = 100
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { now })
         engine.stateWriter = StateWriter { _ in true }
         guard let path = Trace.destinationOverride?.logPath else {
             check(false, "fixture: the self-test trace has a fixture destination")
@@ -3666,10 +3663,7 @@ extension SelfTest {
 }
 
 extension SelfTest {
-    mutating func aStaleMinimizedAnswerConfirmsNothing() {
-        // The answer to an is-minimized ask lands on the main queue. A window un-minimized while its
-        // application answered was confirmed by the stale `true`: known minimized, it was never
-        // asked again, and its occlusion flag stood until a listing showed it on screen (Dec 19).
+    private mutating func pendingMinimizedAnswer(_ answer: Bool) -> (Engine, WindowRecord, SelfTestCounter) {
         let monitor = MonitorInfo(
             id: 913, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
@@ -3678,47 +3672,57 @@ extension SelfTest {
         engine.activeSpaceID = 22
         engine.spaceOfDisplay = [monitor.id: 22]
         engine.stateWriter = StateWriter { _ in true }
-        let window = WindowRecord(
-            windowID: WindowId(62), pid: 994_002, ownerName: "min", title: "", classification: .tiled,
-            frame: Box(x: 0, y: 0, width: 1000, height: 800), createdAt: CFAbsoluteTimeGetCurrent() - 10
-        )
-        window.spaceID = 22
-        window.offScreen = true
+        let window = Self.isolatedRecord(62, on: monitor, space: 22, pid: 994_002,
+                                         createdAt: CFAbsoluteTimeGetCurrent() - 10)
         engine.catalog.register(window)
         _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
         engine.store.workspaces(for: monitor.id)[1].state =
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         let platform = SelfTest.scriptedPlatform(of: engine)
-        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         let asks = SelfTestCounter()
-        platform.minimized = { _ in
-            // The first answer is slow and already stale: the window was minimized when asked.
-            if asks.next() == 1 {
-                entered.signal()
-                release.wait()
-                return true
-            }
-            return false
-        }
+        platform.minimized = { _ in asks.next() == 1 && answer }
         platform.readScan = { known, _ in
             CatalogScan(knownAtScanStart: known, seen: [window.windowID], frameUpdates: [:], discovered: [],
                         observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [window.windowID], listed: [window.windowID])
         }
         engine.fullReconcile()
-        check(entered.wait(timeout: .now() + 5) == .success, "fixture: the application is asked")
-        // The reconcile the notice requests waits behind a scan, as one can behind the window list
-        // query of a glide: the stale answer lands first.
-        let scanning = DispatchSemaphore(value: 0), scanned = DispatchSemaphore(value: 0)
-        WindowScan.scanQueue.async { scanning.signal(); scanned.wait() }
-        scanning.wait()
-        defer { scanned.signal() }
-        engine.tell(.deminiaturized(window.windowID))
-        release.signal()
+        // The lane has queued the answer, but the main queue cannot deliver it until we yield.
         platform.lane.sync {}
-        Self.drainMainQueue()
+        check(asks.value == 1, "fixture: expected one pending minimize answer, got \(asks.value)")
+        return (engine, window, asks)
+    }
+
+    mutating func aStaleMinimizedAnswerConfirmsNothing() {
+        func deliverAfter(_ notice: PlatformEvent, to engine: Engine) {
+            // Keep the notice's follow-up scan from changing the record before we check the answer.
+            let scanned = DispatchSemaphore(value: 0)
+            WindowScan.scanQueue.async { scanned.wait() }
+            engine.tell(notice)
+            Self.drainMainQueue()
+            scanned.signal()
+        }
+
+        let (minEngine, minimized, _) = pendingMinimizedAnswer(false)
+        deliverAfter(.minimized(minimized.windowID), to: minEngine)
+        check(minimized.offScreen, "a stale negative answer cleared the newly minimized window's off-screen flag")
+        check(minEngine.lastApplied[minimized.windowID] == nil, "a stale negative answer parked the newly minimized window")
+
+        for answer in [false, true] {
+            let (engine, window, _) = pendingMinimizedAnswer(answer)
+            let replacement = Self.isolatedRecord(window.windowID, on: engine.store.monitors[0], space: 22, pid: window.pid)
+            engine.catalog.forget(window.windowID)
+            engine.catalog.register(replacement)
+            Self.drainMainQueue()
+            check(replacement.offScreen, "a stale \(answer) answer cleared the replacement's off-screen flag")
+            check(engine.lastApplied[replacement.windowID] == nil, "a stale \(answer) answer parked the replacement")
+            check(!engine.minimizedConfirmed.contains(replacement.windowID),
+                  "a stale \(answer) answer confirmed the replacement as minimized")
+        }
+
+        let (engine, window, asks) = pendingMinimizedAnswer(true)
+        deliverAfter(.deminiaturized(window.windowID), to: engine)
         check(!engine.minimizedConfirmed.contains(window.windowID),
               "an answer that lands after the window was un-minimized does not confirm it as minimized")
-        scanned.signal()
         engine.fullReconcile()
         Self.pumpRunLoop(until: { asks.value >= 2 })
         check(asks.value >= 2, "the un-minimized window is asked at the next reconcile (asks \(asks.value))")

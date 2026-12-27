@@ -107,7 +107,7 @@ final class TransitionController: TransitionExtension {
             shared: TransitionPlan.sharedEdges(of: publication.monitor, among: host.monitors),
             isParked: isParked
         )
-        for (id, windows) in plan.covers.sorted(by: { $0.key < $1.key }) {
+        for (_, windows) in plan.covers.sorted(by: { $0.key < $1.key }) {
             operation.raise(windows.sorted())
         }
         for (id, frame) in plan.snaps where !publication.snap.contains(id) {

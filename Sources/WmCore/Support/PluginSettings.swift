@@ -43,7 +43,7 @@ public final class PluginSettings {
         var sections = [name: section]
         var lines: [String: [String: Int]] = [name: ["": 1]]
         var number = 2
-        for key in section.keys.sorted { $0 < $1 } {
+        for key in section.keys.sorted() {
             lines[name]?[key] = number
             number += 1
         }
@@ -52,7 +52,7 @@ public final class PluginSettings {
             sections[place] = values
             lines[place] = ["": number]
             number += 1
-            for key in values.keys.sorted { $0 < $1 } {
+            for key in values.keys.sorted() {
                 lines[place]?[key] = number
                 number += 1
             }

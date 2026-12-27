@@ -42,7 +42,7 @@ func fullscreenCommandRules(_ test: inout SelfTest) {
                "fullscreen keeps an explicit action")
     test.check(Feature.commands.map(\.name) == ["fullscreen"], "fullscreen is the plugin's one command, under its moved core name")
 
-    var made = fixture(&test)
+    let made = fixture(&test)
     let host = made.host, feature = made.feature
     defer { try? FileManager.default.removeItem(at: made.directory) }
     let bad = feature.fullscreen("bogus")

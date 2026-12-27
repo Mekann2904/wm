@@ -1529,7 +1529,7 @@ enum BenchSlideAsk {
                     (displayAt - started) * 1000, (ended - displayAt) * 1000, (ended - started) * 1000,
                     snapshots.count, parked == nil ? 0 : 1
                 ))
-            result.status = snapshots.count < entries.count ? 1 : 0
+            result.status = displayImage != nil && snapshots.count == entries.count ? 0 : 1
             done.signal()
         }
         done.wait()

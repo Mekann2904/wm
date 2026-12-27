@@ -108,7 +108,7 @@ extension Engine {
             minimizedNotices[id, default: 0] &+= 1
             let asked = minimizedNotices[id]
             platform.isMinimized(record) { [weak self] minimized in
-                guard let self, let live = self.catalog.records[id], live.offScreen,
+                guard let self, let live = self.catalog.records[id], live === record, live.offScreen,
                     self.minimizedNotices[id] == asked else { return }
                 if minimized {
                     self.minimizedConfirmed.insert(id)

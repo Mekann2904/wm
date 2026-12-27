@@ -274,7 +274,7 @@ public protocol RegionExtension: AnyObject {
 /// The answers of a region nobody owns. An owner writes only what it changes: a region
 /// extension that overrides nothing is docked on no display, owns no window and answers every
 /// hook with silence.
-public extension RegionExtension {
+extension RegionExtension {
 
     public var regionMonitor: MonitorId? {
         nil

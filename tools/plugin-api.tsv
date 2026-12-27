@@ -223,7 +223,6 @@ WmCore	Contract	plugin	type	RegionDisposition	public enum RegionDisposition: Equ
 WmCore	Contract	plugin	type	RegionEpoch	public struct RegionEpoch: Equatable
 WmCore	Contract	plugin	let	RegionEpoch.generation	public let generation: UInt64
 WmCore	Contract	plugin	let	RegionEpoch.monitor	public let monitor: MonitorId
-WmCore	Contract	plugin	extension	RegionExtension	public extension RegionExtension
 WmCore	Contract	plugin	type	RegionExtension	public protocol RegionExtension: AnyObject
 WmCore	Contract	plugin	func	RegionExtension.archivedWindows	func archivedWindows(in state: RegionContextState?) -> [WindowId]
 WmCore	Contract	plugin	func	RegionExtension.archivedWindows	public func archivedWindows(in state: RegionContextState?) -> [WindowId]

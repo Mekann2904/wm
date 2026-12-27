@@ -57,9 +57,9 @@ extension SelfTest {
 
         let caps = PluginHostHandle(engine: engine, owner: "caps-overlay")
         let wallpaper = PluginHostHandle(engine: engine, owner: "wallpaper")
-        caps.claimFloatingWindow(window)
-        wallpaper.claimFloatingWindow(window)
-        wallpaper.claimFloatingWindow(other)
+        check(caps.claimFloatingWindow(window)?.id == window, "the caps overlay receives its claimed window \(window)")
+        check(wallpaper.claimFloatingWindow(window)?.id == window, "the wallpaper receives its claimed window \(window)")
+        check(wallpaper.claimFloatingWindow(other)?.id == other, "the wallpaper receives its claimed window \(other)")
         check(
             engine.catalog.floatingOwners == [window: ["caps-overlay", "wallpaper"], other: ["wallpaper"]],
             "a handle claims under its own name: two handles over one engine record two owners"
@@ -72,7 +72,7 @@ extension SelfTest {
         )
 
         var ended: PluginHostHandle? = PluginHostHandle(engine: engine, owner: "controller-mode")
-        ended?.claimFloatingWindow(window)
+        check(ended?.claimFloatingWindow(window)?.id == window, "the controller receives its claimed window \(window)")
         ended = nil
         check(
             engine.catalog.floatingOwners[window] == ["wallpaper", "controller-mode"],
@@ -96,8 +96,8 @@ extension SelfTest {
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 100, height: 100)
         )
-        caps.claimFloatingWindow(pinned.windowID)
-        wallpaper.claimFloatingWindow(pinned.windowID)
+        check(caps.claimFloatingWindow(pinned.windowID)?.id == pinned.windowID, "the caps overlay receives its claimed window \(pinned.windowID)")
+        check(wallpaper.claimFloatingWindow(pinned.windowID)?.id == pinned.windowID, "the wallpaper receives its claimed window \(pinned.windowID)")
         engine.catalog.register(pinned)
         engine.adoptCreatedWindow(pinned)
         let claimedByTwo = engine.tiledAssignment(of: pinned.windowID) == nil

@@ -260,8 +260,11 @@ package enum StatePersistence {
                 for id in tiled where !windowIDs.insert(id).inserted {
                     return "window \(id) is tiled in two workspaces"
                 }
-                for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
-                    return "window \(placement.id) is placed in two workspaces"
+                for placement in workspace.floating {
+                    guard placement.id != 0 else { return "a floating window has a zero id" }
+                    guard windowIDs.insert(placement.id).inserted else {
+                        return "window \(placement.id) is placed in two workspaces"
+                    }
                 }
                 if let kept = workspace.keptGrid {
                     guard columns.isEmpty else {
@@ -302,8 +305,11 @@ package enum StatePersistence {
                     return "workspace \(workspace.id) displays a page anchored on the absent window \(displayed.anchorWindow)"
                 }
             }
-            for placement in monitor.pinned where !windowIDs.insert(placement.id).inserted {
-                return "window \(placement.id) is pinned and placed"
+            for placement in monitor.pinned {
+                guard placement.id != 0 else { return "a pinned window has a zero id" }
+                guard windowIDs.insert(placement.id).inserted else {
+                    return "window \(placement.id) is pinned and placed"
+                }
             }
             if let panelWidth = monitor.panelWidth,
                 !(160...4096).contains(panelWidth)
@@ -312,8 +318,10 @@ package enum StatePersistence {
             }
         }
 
-        guard Set(snapshot.lastApplied.map(\.id)).count == snapshot.lastApplied.count else {
-            return "a window is applied twice"
+        var applied = Set<WindowId>()
+        for frame in snapshot.lastApplied {
+            guard frame.id != 0 else { return "an applied frame has a zero window id" }
+            guard applied.insert(frame.id).inserted else { return "a window is applied twice" }
         }
         if let focused = snapshot.focusedWindowID, !windowIDs.contains(focused) {
             return "the focused window \(focused) is not placed"
@@ -325,45 +333,52 @@ package enum StatePersistence {
         var filtered = snapshot
         func filteredState(_ state: WorkspaceState) -> WorkspaceState {
             var updated = state
-            var keptIndicesByOldColumn: [Int: [Int]] = [:]
-            var newIndex: [Int: Int] = [:]
             var surviving: [[WindowId]] = []
-            for (old, column) in state.columns.enumerated() {
-                var indices: [Int] = []
-                var kept: [WindowId] = []
-                for (slot, id) in column.enumerated() where liveIds.contains(id) {
-                    indices.append(slot)
-                    kept.append(id)
+            surviving.reserveCapacity(state.columns.count)
+            // offsets[i] counts surviving columns before original column i.
+            var offsets = state.pageGroups.isEmpty ? [] : [0]
+            for column in state.columns {
+                if let missing = column.firstIndex(where: { !liveIds.contains($0) }) {
+                    var kept: [WindowId] = []
+                    kept.reserveCapacity(column.count - 1)
+                    kept.append(contentsOf: column[..<missing])
+                    for id in column[(missing + 1)...] where liveIds.contains(id) { kept.append(id) }
+                    if !kept.isEmpty { surviving.append(kept) }
+                } else if !column.isEmpty {
+                    surviving.append(column)
                 }
-                guard !kept.isEmpty else { continue }
-                newIndex[old] = surviving.count
-                keptIndicesByOldColumn[old] = indices
-                surviving.append(kept)
+                if !offsets.isEmpty { offsets.append(surviving.count) }
             }
             updated.columns = surviving
             updated.pageGroups = state.pageGroups.compactMap { group in
-                let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
-                guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
-                else { return nil }
+                guard Model.groupRangeFits(group, state.columns.count) else { return nil }
+                let first = offsets[group.firstColumn]
+                let width = group.columnShares.count
+                guard offsets[group.firstColumn + width] - first == width else { return nil }
                 var memberCount = 0
                 var newRowShares: [[Double]] = []
-                for (offset, oldColumn) in span.enumerated() {
-                    guard let indices = keptIndicesByOldColumn[oldColumn] else { return nil }
-                    memberCount += indices.count
-                    // A window that left hands its share to its neighbour, as Model.remove does at
-                    // run time, so a stack reads the same whether the daemon saw the window go.
-                    let column = state.columns[oldColumn]
+                newRowShares.reserveCapacity(width)
+                for offset in group.columnShares.indices {
+                    let column = state.columns[group.firstColumn + offset]
+                    let kept = surviving[first + offset]
+                    memberCount += kept.count
                     let saved = offset < group.rowShares.count ? group.rowShares[offset] : []
-                    if saved.count == column.count, saved.allSatisfy({ $0.isFinite }), saved.reduce(0, +) > 0 {
-                        var shares = saved
-                        for slot in column.indices.reversed() where !liveIds.contains(column[slot]) {
-                            let left = shares.remove(at: slot)
-                            shares[min(slot, shares.count - 1)] += left
-                        }
-                        newRowShares.append(shares)
-                    } else {
-                        newRowShares.append(Array(repeating: 1.0 / Double(indices.count), count: indices.count))
+                    guard saved.count == column.count, saved.allSatisfy({ $0.isFinite }), saved.reduce(0, +) > 0 else {
+                        newRowShares.append(Array(repeating: 1.0 / Double(kept.count), count: kept.count))
+                        continue
                     }
+                    if kept.count == column.count {
+                        newRowShares.append(saved)
+                        continue
+                    }
+                    // Reverse removal gives each gap to the next live row and the tail to the last one.
+                    var shares = Array(repeating: 0.0, count: kept.count)
+                    var row = kept.count - 1
+                    for slot in column.indices.reversed() {
+                        if row > 0 && column[slot] == kept[row - 1] { row -= 1 }
+                        shares[row] += saved[slot]
+                    }
+                    newRowShares.append(shares)
                 }
                 guard memberCount >= 2 else { return nil }
                 var shifted = group

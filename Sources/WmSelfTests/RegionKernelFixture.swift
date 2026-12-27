@@ -124,7 +124,7 @@ public final class RegionKernelFixture {
 
     /// Asks the owner to settle, as the end of a pass of the kernel does.
     public func settle(now: CFAbsoluteTime = 0, changed: Bool = true) {
-        _ = engine.region.settle(now: now, changed: changed, locations: nil)
+        engine.region.settle(now: now, changed: changed, locations: nil)
     }
 
     /// Places the windows that had no place, as recovery does; answers the displays it laid out.

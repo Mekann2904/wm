@@ -617,7 +617,7 @@ extension SelfTest {
 
         applier.enqueue(record, frame: target, operation: ended)
         Self.drain(pids: [pid])
-        while Self.step(laneClock, pids: [pid]), count { $0 } == 0 {}
+        while Self.step(laneClock, pids: [pid]), count({ $0 }) == 0 {}
         check(count { $0 } >= 1, "ended mismatch fixture: one mismatch lands before the transition ends")
         lock.lock()
         let probesAtEnd = probes

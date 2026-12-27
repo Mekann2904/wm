@@ -73,6 +73,7 @@ is refused, and the emitted files name the entry types the manifest names.
   --emit-swift      print Sources/CLI/InstalledPlugins.swift for the selection
   --emit-suites     print tests/InstalledPluginSuites.swift for the selection
   --emit-optional-suites  print Sources/WmSelfTests/OptionalSuites.swift for WM_BAR
+  --write           refresh all three generated Swift files for the selection
   --check           exit 1 and name both sides of every disagreement
   --self-test       check the tool on a fixture tree
 """
@@ -467,6 +468,18 @@ def write(path, text):
         handle.write(text)
 
 
+def write_selection(root, names, bar):
+    files = {
+        ROOT: composition(root, names, bar),
+        SUITES: suite_composition(root, names),
+        OPTIONAL_SUITES: optional_suites(bar),
+    }
+    for relative, text in files.items():
+        path = os.path.join(root, relative)
+        if not os.path.exists(path) or read(path) != text:
+            write(path, text)
+
+
 def write_fixture(base):
     root = base
     for directory in ["plugins/Alpha", "plugins/Alpha/Tests", "plugins/Beta", "Sources/WmCore/Core", layout.CLI, layout.TESTS,
@@ -525,7 +538,7 @@ def self_test():
              "bar: (any BarPlugin.Type)?)] = []\n}\n")
 
     def commit(names):
-        commit_text(composition(root, names), suite_composition(root, names))
+        write_selection(root, names, True)
 
     def commit_text(product, suites=None, optional=None):
         write(committed_path, product)
@@ -565,6 +578,11 @@ def self_test():
             os.rmdir(os.path.dirname(path))
         sync_readme()
 
+    write_selection(root, [], False)
+    check_list.append(read(committed_path).endswith(bare_block)
+                      and read(suites_path) == suite_composition(root, [])
+                      and read(optional_path) == optional_suites(False))
+    commit(listed)
     check_list.append(plugin_directories(root) == listed)
     check_list.append(check(root, listed, "declared") == 0)
     check_list.append("Alpha.Feature.selfTests" in suite_composition(root, listed)
@@ -925,11 +943,9 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--plugins", default=None)
-    parser.add_argument("--emit-swift", action="store_true")
-    parser.add_argument("--emit-suites", action="store_true")
-    parser.add_argument("--emit-optional-suites", action="store_true")
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--self-test", action="store_true")
+    actions = parser.add_mutually_exclusive_group()
+    for option in ("emit-swift", "emit-suites", "emit-optional-suites", "write", "check", "self-test"):
+        actions.add_argument("--" + option, action="store_true")
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     options = parser.parse_args()
     if options.self_test:
@@ -948,6 +964,9 @@ def main():
         names = sorted(layout.repo_plugins(options.root))
         mode = "declared"
     bar = host_decided(options.root, names, bar)
+    if options.write:
+        write_selection(options.root, names, bar)
+        return 0
     if options.emit_swift:
         sys.stdout.write(composition(options.root, names, bar))
         return 0

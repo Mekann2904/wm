@@ -15,7 +15,7 @@ public final class WorkspaceStore {
     /// The monitors' frames, kept with them: the event tap reads them on every pointer move.
     public private(set) var monitorFrames: [Box] = []
     private var entries: [MonitorEntry] = []
-    private var cachedWorkspaceRouting: Int = 0
+    private var routingGeneration = 0
     private let initialWorkspaceCount = 1
 
     public init(monitors: [MonitorInfo]) {
@@ -44,11 +44,7 @@ public final class WorkspaceStore {
     }
 
     private func updateWorkspaceRouting() {
-        var fold = 0
-        for index in 0..<entries.count {
-            fold = fold &* 1_024 &+ entries[index].activeIndex &+ 1
-        }
-        cachedWorkspaceRouting = fold
+        routingGeneration &+= 1
     }
 
     public func monitor(with id: MonitorId) -> MonitorInfo? {
@@ -155,12 +151,9 @@ public final class WorkspaceStore {
         return nil
     }
 
-    /// Every display's active workspace folded into one number, a thousand and twenty-four per
-    /// display, for the keys that must change when a display switches workspace. The fold wraps:
-    /// with checked arithmetic a seventh display trapped. One walk over the displays, nothing
-    /// allocated: the event tap asks on every pointer move. (Dec 18)
+    /// Pointer and decoration caches only need to know whether the routing changed.
     package func workspaceRouting() -> Int {
-        cachedWorkspaceRouting
+        routingGeneration
     }
 
     package func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
@@ -210,7 +203,8 @@ public final class WorkspaceStore {
     }
 
     public func setActiveWorkspace(index: Int, for monitor: MonitorId) {
-        guard let i = entryIndex(for: monitor), entries[i].workspaces.indices.contains(index) else { return }
+        guard let i = entryIndex(for: monitor), entries[i].workspaces.indices.contains(index),
+            entries[i].activeIndex != index else { return }
         entries[i].activeIndex = index
         updateWorkspaceRouting()
     }
@@ -248,8 +242,10 @@ public final class WorkspaceStore {
             let next = entries[i].workspaces.firstIndex(where: { $0.id == id })
         else { return nil }
         let previous = entries[i].activeIndex
-        entries[i].activeIndex = next
-        updateWorkspaceRouting()
+        if previous != next {
+            entries[i].activeIndex = next
+            updateWorkspaceRouting()
+        }
         return (previous, next)
     }
 
@@ -372,37 +368,17 @@ public final class WorkspaceStore {
         originIdentity: String,
         into survivor: MonitorId
     ) -> [Workspace] {
-        guard let i = entryIndex(for: survivor) else { return [] }
-        var list = entries[i].workspaces
-        let originActiveID = context.workspaces.indices.contains(context.activeIndex)
-            ? context.workspaces[context.activeIndex].id : nil
+        guard entryIndex(for: survivor) != nil else { return [] }
+        let active = context.workspaces.indices.contains(context.activeIndex)
+            ? context.workspaces[context.activeIndex] : nil
         let movable = context.workspaces.filter { !$0.state.columns.isEmpty || !$0.floating.isEmpty }
-        guard !movable.isEmpty else { return [] }
-        var seen = Set(list.map(\.id))
-        var reserved = seen.union(movable.map(\.id))
-        var replacementID = 1
-        var grafted: [Workspace] = []
         for workspace in movable {
-            let original = workspace.id
-            workspace.wasActiveOnOrigin = original == originActiveID
+            workspace.wasActiveOnOrigin = workspace === active
             workspace.graftedFrom = originIdentity
-            workspace.graftedOriginID = original
-            if !seen.insert(original).inserted {
-                while reserved.contains(replacementID) { replacementID += 1 }
-                workspace.id = replacementID
-                reserved.insert(replacementID)
-            }
-            grafted.append(workspace)
+            workspace.graftedOriginID = workspace.id
         }
-        let activeIdx = entries[i].activeIndex
-        let active = list.indices.contains(activeIdx) ? list[activeIdx] : nil
-        list.append(contentsOf: grafted)
-        list.sort { $0.id < $1.id }
-        entries[i].workspaces = list
-        entries[i].activeIndex = active.flatMap { ws in list.firstIndex { $0 === ws } } ?? 0
-        entries[i].nextID = max(entries[i].nextID, list.map(\.id).max() ?? 0)
-        updateWorkspaceRouting()
-        return grafted
+        appendWorkspaces(movable, for: survivor)
+        return movable
     }
 
     struct GraftExtraction {

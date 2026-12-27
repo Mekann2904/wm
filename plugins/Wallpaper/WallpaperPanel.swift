@@ -314,13 +314,12 @@ final class WallpaperPanelController {
                 if self.thumbnailsStore.isCurrent(entry.path, modifiedAt: modifiedAt) { return }
                 let image = WallpaperPanelController.decodeThumbnail(url: entry.url, maxPixel: maxPixel)
                 DispatchQueue.main.async {
-                    guard self.isOpen, self.thumbnailsStore.generation == generation else { return }
-                    self.thumbnailsStore.keep(
-                        ThumbnailStore.Thumbnail(modifiedAt: modifiedAt, image: image), for: entry.path, generation: generation
-                    )
-                    if let image {
-                        self.view()?.setThumbnail(path: entry.path, image: image)
-                    }
+                    let thumbnail = ThumbnailStore.Thumbnail(modifiedAt: modifiedAt, image: image)
+                    guard self.isOpen,
+                        self.thumbnailsStore.keep(thumbnail, for: entry.path, generation: generation),
+                        let image
+                    else { return }
+                    self.view()?.setThumbnail(path: entry.path, image: image)
                 }
             }
         }

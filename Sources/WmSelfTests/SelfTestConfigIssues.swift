@@ -135,6 +135,13 @@ extension SelfTest {
     }
 
     mutating func configIssuesAreReportedPerLine() {
+        let source = "# desktop\nvisible-columns = 3\n\n[layout]\ninner-gap = bogus\n[binds]\ncmd-k = focus left"
+        let unix = Config.parse(source)
+        let windows = Config.parse(source.replacingOccurrences(of: "\n", with: "\r\n"))
+        check(windows.config.visibleColumns == 3 && windows.issues == unix.issues
+                && windows.issues.first?.line == 5 && windows.binds == unix.binds && windows.binds.first?.line == 7,
+              "CRLF preserves settings, binding lines and diagnostics after a comment and a blank line")
+
         let badInt = Config.parse("visible-columns = x\n[layout]\ninner-gap = 5\nouter-gap = wide")
         check(
             badInt.config.visibleColumns == 2

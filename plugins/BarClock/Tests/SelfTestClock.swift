@@ -136,7 +136,7 @@ private func calendarItemRules(_ test: inout SelfTest) {
         "a calendar body is 456 pt tall and its month arrows step one month while Today returns to this month"
     )
 
-    var rolling = CalendarItem(timeZone: utc)
+    let rolling = CalendarItem(timeZone: utc)
     rolling.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
     let newYear = Date(timeIntervalSince1970: 1_767_225_600)
     rolling.refresh(now: newYear)
@@ -165,7 +165,7 @@ private func calendarItemRules(_ test: inout SelfTest) {
         "a calendar redraws on a new minute, not on every second (redraws \(sameMinute), \(sameMinuteStill), \(nextMinute))"
     )
     let day = Date(timeIntervalSince1970: 1_767_225_600)
-    var daily = CalendarItem(timeZone: utc)
+    let daily = CalendarItem(timeZone: utc)
     daily.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
     daily.refresh(now: day)
     let beforeNextDay = daily.refreshRedraws

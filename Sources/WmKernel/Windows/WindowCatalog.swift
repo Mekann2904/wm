@@ -5,7 +5,10 @@ import WmCore
 /// scan and decides what a scan means; it reads nothing of the machine itself. Every scan counts once,
 /// however fast two follow each other: a scan is an observation, not a clock tick.
 public final class WindowCatalog {
-    public private(set) var records: [WindowId: WindowRecord] = [:]
+    public private(set) var records: [WindowId: WindowRecord] = [:] {
+        didSet { cachedIDs = nil }
+    }
+    private var cachedIDs: Set<WindowId>?
     private var fixedSizeCount = 0
     var hasFixedSizeWindows: Bool { fixedSizeCount > 0 }
     private let recordsLock = UnfairLock()
@@ -89,9 +92,9 @@ public final class WindowCatalog {
     }
 
     private func snapshot() -> Ledger {
-        var known = Set<WindowId>(minimumCapacity: records.count)
-        for id in records.keys { known.insert(id) }
-        return Ledger(known: known, frames: records.mapValues(\.frame), floating: floatingWindowIDs)
+        let known = cachedIDs ?? Set(records.keys)
+        cachedIDs = known
+        return Ledger(known: known, frames: records.mapValues { $0.frame }, floating: floatingWindowIDs)
     }
 
     /// Written on the main thread, read on the scan queue as a queued scan is about to run.

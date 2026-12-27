@@ -624,8 +624,8 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
         }
         return config
     }
-    func docked(_ fixture: RegionKernelFixture, _ controller: PanelController, _ ids: [WindowId]) -> [WindowRecord] {
-        return ids.map { id in
+    func dock(_ fixture: RegionKernelFixture, _ ids: [WindowId]) {
+        for id in ids {
             let record = SelfTest.record(
                 windowID: id,
                 pid: 993_007,
@@ -636,9 +636,7 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
             )
             SelfTest.update(record, offScreen: false)
             SelfTest.update(record, space: 7)
-            fixture.register(record)
             fixture.newcomer(record)
-            return record
         }
     }
     func context(_ fixture: RegionKernelFixture, _ config: PanelTestConfig) -> PluginContext {
@@ -665,7 +663,7 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
     }
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
-    docked(fixture, controller, [WindowId(9_960_001), WindowId(9_960_002)])
+    dock(fixture, [WindowId(9_960_001), WindowId(9_960_002)])
     var changes = 0
     fixture.regionChanged.add { changes += 1 }
     test.check(controller.panel?.open != true, "fixture: the dock is closed")
@@ -677,7 +675,10 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
             && answer(feature, "bogus").error == "panel: expected toggle|on|off|next|prev, got `bogus`",
         "next answers success and a word the command does not know is refused"
     )
-    test.check(controller.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
+    test.check(
+        controller.panel?.selected == 1 && controller.panelSelectedWindow() == WindowId(9_960_002) && changes > before,
+        "a cycle selects the next docked window and tells the observers"
+    )
     test.check(answer(feature, "off").ok && controller.panel?.open == false, "off closes it")
 
     let singleFixture = RegionKernelFixture(monitors: [display], config: config(1).core)
@@ -688,10 +689,12 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
     }
     singleFixture.activeSpaceID = 7
     singleFixture.spaceOfDisplay = [display.id: 7]
-    docked(singleFixture, singleController, [WindowId(9_960_003)])
-    _ = answer(single, "toggle")
-    _ = answer(single, "prev")
-    test.check(singleController.panel?.selected == 0, "a cycle on one slot keeps it selected")
+    dock(singleFixture, [WindowId(9_960_003)])
+    test.check(answer(single, "toggle").ok && answer(single, "prev").ok, "a single-slot dock accepts a cycle")
+    test.check(
+        singleController.panel?.selected == 0 && singleController.panelSelectedWindow() == WindowId(9_960_003),
+        "a cycle on one slot keeps its window selected"
+    )
 }
 
 func panelSlideCoverGeometry(_ test: inout SelfTest) {
@@ -1597,7 +1600,7 @@ func panelTitleWaitEndsWithTheWindow(_ test: inout SelfTest) {
     )
     timed.deadlines.fireOldest()
     test.check(
-        timed.deadlines.firedOrder == [1] && fixture.tiledAssignment(of: id) != nil,
+        timed.deadlines.firedOrder == [1] && fixture.tiledAssignment(of: id) != nil && !controller.isPanelWindow(id),
         "the cancelled grace stays quiet and the live one ends the new wait"
     )
 }
@@ -2873,7 +2876,7 @@ func panelUserResizeIsRemembered(_ test: inout SelfTest) {
     test.check(fixture.persistedState().valid, "snapshot with a panel width stays valid")
     let successorFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let successorController = panel(successorFixture, settings: config.panel)
-    _ = successorFixture.restore(from: snapshot)
+    successorFixture.restore(from: snapshot)
     test.check(
         test.near(successorController.panelWidth(for: monitor), 160),
         "the resized width survives the restore"
@@ -2937,7 +2940,7 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
 
     let scaledEngineFixture = RegionKernelFixture(monitors: [scaled], config: config.core)
     let scaledEngineController = panel(scaledEngineFixture, settings: config.panel)
-    _ = scaledEngineFixture.restore(from: snapshot)
+    scaledEngineFixture.restore(from: snapshot)
     let restored = dockWindow(frame: Box(x: 0, y: 0, width: 300, height: 300))
     scaledEngineFixture.register(restored)
     test.check(scaledEngineController.setPanel(.on), "fixture re-opens the dock on the scaled work area")
@@ -2966,7 +2969,7 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
 
     let wideAgainFixture = RegionKernelFixture(monitors: [wide], config: config.core)
     let wideAgainController = panel(wideAgainFixture, settings: config.panel)
-    _ = wideAgainFixture.restore(from: snapshot)
+    wideAgainFixture.restore(from: snapshot)
     test.check(
         test.near(wideAgainController.panelWidth(for: wide), 2064),
         "the dragged width returns on the wide work area"
@@ -3651,15 +3654,13 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         SelfTest.retireFocusLane(for: 993_002)
     }
 
-    let createdMade = kernel()
-    let createdFixture = createdMade.fixture
-    let createdController = createdMade.controller
+    let (createdFixture, createdController) = kernel()
     let ordinary: WindowId = 950_201
     createdFixture.windowCreated(ordinary, draft: draft(ordinary, title: "~/github/dotfiles"))
     createdFixture.flushWrites()
     let workspace = createdFixture.workspaces(for: monitor.id)[0]
     test.check(
-        workspace.state.columns.flatMap { $0 }.contains(ordinary),
+        workspace.state.columns.flatMap { $0 }.contains(ordinary) && !createdController.isPanelWindow(ordinary),
         "a known-title window of the panel app that does not carry the marker is tiled, not held"
     )
     test.check(
@@ -3667,9 +3668,7 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         "the known-title window is written at its tiling slot"
     )
 
-    let scannedMade = kernel()
-    let scannedFixture = scannedMade.fixture
-    let scannedController = scannedMade.controller
+    let (scannedFixture, scannedController) = kernel()
     let found: WindowId = 950_202
     let record = SelfTest.record(
         windowID: found,
@@ -3679,11 +3678,10 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         classification: .tiled,
         frame: Box(x: 100, y: 100, width: 400, height: 400)
     )
-    scannedFixture.register(record)
     scannedFixture.newcomer(record)
     scannedFixture.flushWrites()
     test.check(
-        scannedFixture.assignment(of: found) != nil,
+        scannedFixture.assignment(of: found) != nil && !scannedController.isPanelWindow(found),
         "a scanned known-title window of the panel app is tiled, not held"
     )
     test.check(
@@ -3691,9 +3689,7 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         "the scanned known-title window is written at its tiling slot"
     )
 
-    let dockedMade = kernel()
-    let dockedFixture = dockedMade.fixture
-    let dockedController = dockedMade.controller
+    let (dockedFixture, dockedController) = kernel()
     dockedController.panel = PanelState(windows: [:], selected: 0, open: true)
     let dedicated: WindowId = 950_203
     dockedFixture.windowCreated(dedicated, draft: draft(dedicated, title: "overflow-panel — second"))
@@ -3847,12 +3843,12 @@ func panelSnapshotSurvivesPanelFocus(_ test: inout SelfTest) {
     controller.panel = PanelState(windows: [0: WindowId(99)], selected: 0, open: true)
     fixture.focusedWindowID = WindowId(99)
 
-    let snapshot = fixture.snapshotForPersistence()
+    let snapshot = fixture.persistedState()
     test.check(
-        fixture.persistedState().focusedWindowID == nil,
+        snapshot.focusedWindowID == nil,
         "the docked window is dropped from snapshot focus (outside the membership graph)"
     )
-    test.check(fixture.persistedState().valid, "snapshot with panel focus stays valid")
+    test.check(snapshot.valid, "snapshot with panel focus stays valid")
 }
 
 /// A window another plugin holds is no candidate for the dock, though its slot is free.

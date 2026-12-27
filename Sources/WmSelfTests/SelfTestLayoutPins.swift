@@ -126,6 +126,8 @@ extension SelfTest {
         engine.setLayoutPinFill(.off, monitor: monitor.id, workspaceIndex: 0)
         check(pins.fills == [.off] && pins.pin == nil, "a fill action reaches the provider")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil, "a released pin is gone")
+        check(engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[1] == slot1,
+              "releasing a pin restores the window's original slot")
 
         pins.pin = LayoutPin(window: 3, solitary: false, releasedByPan: false)
         let paged = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)

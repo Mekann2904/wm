@@ -81,7 +81,7 @@ public final class OverviewKernelFixture {
 
     /// A display left the session, as a detach: the kernel rebuilds its display contexts.
     public func detach(_ display: MonitorInfo) {
-        engine.updateDisplayContexts(to: monitors.filter { $0.id != display.id })
+        _ = engine.updateDisplayContexts(to: monitors.filter { $0.id != display.id })
     }
 
     /// A tiled window closed: it leaves its display's columns, which then focus `focus`, and

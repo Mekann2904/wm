@@ -38,15 +38,15 @@ func fixtureHearsTheDropTargets(_ test: inout SelfTest) {
     feedback.observe(kernel.host)
     let dragged = kernel.windows[0]
 
-    kernel.movePointer(to: kernel.point(at: kernel.windows[2]))
+    let pointer = kernel.point(at: kernel.windows[2])
+    kernel.movePointer(to: pointer)
     kernel.drag(dragged)
     let target = feedback.last
     test.check(target?.window == dragged && target?.monitor == kernel.monitor.id,
                "the plugin hears the dragged window and its monitor through the host")
     test.check(feedback.reports.count == 1, "one preview, one report")
-    let hovered = kernel.frames()[kernel.windows[2]]!
-    test.check(target?.slot.x == hovered.x && target?.slot.width == hovered.width,
-               "the reported slot lies in the column the pointer is over")
+    test.check(target?.slot.contains(pointer) == true,
+               "the reported slot covers the point the pointer is over")
 
     kernel.movePointer(to: kernel.offScreen)
     kernel.drag(dragged)

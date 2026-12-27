@@ -14,9 +14,17 @@ extension Engine {
         let besideItsApp = !record.isTiled && catalog.records.values.contains {
             $0.pid == record.pid && assignment(of: $0.windowID)?.monitor == observed.monitor.id
         }
+        let focusedMonitorTarget: AdmissionTarget? = focusedWindowID.flatMap { id in
+            let monitorID = assignment(of: id)?.monitor
+                ?? (!region.isRegionVacant && region.regionWindow(id) ? region.regionMonitor : nil)
+            return monitorID.flatMap { store.monitor(with: $0) }
+                .flatMap { userPlacementTarget(for: record, to: $0) }
+        }
         let target = besideItsApp ? observed
-            : pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
-                .flatMap { userPlacementTarget(for: record, to: $0) } ?? observed
+            : focusedMonitorTarget
+                ?? pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
+                    .flatMap { userPlacementTarget(for: record, to: $0) }
+                ?? observed
         deferred.createdPlacements[record.windowID] = target.epoch
         return target
     }
@@ -35,7 +43,8 @@ extension Engine {
             // window server drags a gliding frame onto the neighbour display.
             insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor,
                          arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce,
-                         fallback: pointerLocation() == nil ? nil : besideTheFocusedColumn(of: target.workspace))
+                         fallback: besideTheFocusedColumn(of: target.workspace),
+                         preferFocusedTarget: true)
         } else {
             let anchor = origin?.frame ?? target.monitor.frame
             let frame = floatLanding(

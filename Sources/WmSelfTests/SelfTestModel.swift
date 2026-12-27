@@ -450,17 +450,28 @@ extension SelfTest {
 
         let flat = WorkspaceState(columns: [[5]])
         let flatBoxes: [WindowId: Box] = [5: Box(x: 0, y: 0, width: 100, height: 50)]
-        let tie = Model.planInsertion(flat, flatBoxes, Point(x: 50, y: 25))
-        check(tie != nil && tie!.vertical && tie!.slot == 0, "vertical tie at mid-height stacks above")
+        let flatCenter = Model.planInsertion(flat, flatBoxes, Point(x: 50, y: 25))
+        check(flatCenter != nil && !flatCenter!.vertical && flatCenter!.column == 1,
+              "wide box exact center splits horizontally to the right")
+        let flatLeft = Model.planInsertion(flat, flatBoxes, Point(x: 20, y: 25))
+        check(flatLeft != nil && !flatLeft!.vertical && flatLeft!.column == 0,
+              "wide box left normalized triangle splits left")
+        let flatTop = Model.planInsertion(flat, flatBoxes, Point(x: 50, y: 10))
+        check(flatTop != nil && flatTop!.vertical && flatTop!.slot == 0,
+              "wide box top normalized triangle stacks above")
 
         let center = Model.planInsertion(state, boxes, Point(x: 25, y: 50))
-        check(center != nil && !center!.vertical && center!.column == 0, "exact center splits horizontally (left)")
-        let onDiagonal = Model.planInsertion(state, boxes, Point(x: 5, y: 5))
-        check(onDiagonal != nil && !onDiagonal!.vertical, "diagonal tie breaks horizontal")
-        let leftTriangle = Model.planInsertion(state, boxes, Point(x: 10, y: 12))
-        check(leftTriangle != nil && !leftTriangle!.vertical && leftTriangle!.column == 0, "inside the left triangle splits horizontally")
-        let topTriangle = Model.planInsertion(state, boxes, Point(x: 25, y: 3))
-        check(topTriangle != nil && topTriangle!.vertical && topTriangle!.slot == 0, "inside the top triangle stacks before")
+        check(center != nil && !center!.vertical && center!.column == 1,
+              "exact center splits horizontally to the right")
+        let onDiagonal = Model.planInsertion(state, boxes, Point(x: 5, y: 10))
+        check(onDiagonal != nil && !onDiagonal!.vertical && onDiagonal!.column == 0,
+              "normalized top-left diagonal tie breaks horizontal (left)")
+        let leftTriangle = Model.planInsertion(state, boxes, Point(x: 10, y: 30))
+        check(leftTriangle != nil && !leftTriangle!.vertical && leftTriangle!.column == 0,
+              "inside the left normalized triangle splits horizontally")
+        let topTriangle = Model.planInsertion(state, boxes, Point(x: 25, y: 20))
+        check(topTriangle != nil && topTriangle!.vertical && topTriangle!.slot == 0,
+              "inside the top normalized triangle stacks before even on a tall pane")
 
         check(Model.planInsertion(state, boxes, Point(x: 200, y: 200)) == nil, "point outside plans nothing")
 

@@ -230,13 +230,13 @@ public enum Model {
             _ candidate: Point
         ) -> Insertion {
             let group = groupAtColumn(state, columnIndex)
-            let left = candidate.x - box.x
-            let right = box.x + box.width - candidate.x
-            let top = candidate.y - box.y
-            let bottom = box.y + box.height - candidate.y
-            if min(left, right) <= min(top, bottom) {
+            let nx = box.width > 0 ? (candidate.x - box.x) / box.width : 0.5
+            let ny = box.height > 0 ? (candidate.y - box.y) / box.height : 0.5
+            let distH = min(nx, 1.0 - nx)
+            let distV = min(ny, 1.0 - ny)
+            if distH <= distV {
                 return Insertion(
-                    column: left <= right ? columnIndex : columnIndex + 1,
+                    column: nx < 0.5 ? columnIndex : columnIndex + 1,
                     slot: 0,
                     vertical: false,
                     group: group,
@@ -246,7 +246,7 @@ public enum Model {
             }
             return Insertion(
                 column: columnIndex,
-                slot: top <= bottom ? windowIndex : windowIndex + 1,
+                slot: ny < 0.5 ? windowIndex : windowIndex + 1,
                 vertical: true,
                 group: group,
                 referenceColumn: columnIndex,

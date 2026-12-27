@@ -16,15 +16,15 @@ extension SelfTest {
         var reports: [DropTarget?] = []
         engine.dropTargets.add { reports.append($0) }
 
-        kernel.movePointer(to: kernel.point(at: windows[2]))
+        let pointer = kernel.point(at: windows[2])
+        kernel.movePointer(to: pointer)
         kernel.drag(windows[0])
         let target = last(reports)
         check(target?.window == windows[0] && target?.monitor == monitor.id,
               "a preview reports the dragged window on its monitor")
         check(reports.count == 1, "one preview, one report")
-        let hovered = kernel.frames()[windows[2]]!
-        check(target?.slot.x == hovered.x && target?.slot.width == hovered.width,
-              "the reported slot lies in the column the pointer is over")
+        check(target?.slot.contains(pointer) == true,
+              "the reported slot covers the point the pointer is over")
 
         kernel.movePointer(to: nil)
         kernel.drag(windows[0])
@@ -98,7 +98,7 @@ extension SelfTest {
         engine.dropTargets.add { reports.append($0) }
         let column = engine.lastApplied[right]!
         SelfTest.scriptedPlatform(of: engine).pointer = {
-            Point(x: column.x + column.width / 2, y: column.y + column.height / 2)
+            Point(x: column.x + column.width / 2, y: column.y + column.height * 0.1)
         }
         engine.changes.beginDrag(dragged)
         engine.dragPreview(id: dragged, at: SelfTest.workspaceAddress(engine, home.id, 0))

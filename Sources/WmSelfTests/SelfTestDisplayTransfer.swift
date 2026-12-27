@@ -554,6 +554,46 @@ extension SelfTest {
             engine.focusController.cancelPendingFocus()
         }
 
+        for (label, fx, fy, expected) in cases {
+            let engine = makeEngine(pointer: nil)
+            let platform = Self.scriptedPlatform(of: engine)
+            let box = engine.lastApplied[996_201]!
+            platform.pointer = { Point(x: box.x + box.width * fx, y: box.y + box.height * fy) }
+            let newcomer = Self.isolatedRecord(996_220, on: a, space: 7, pid: 996_299)
+            newcomer.offScreen = false
+            platform.readScan = { known, _ in
+                let seen = known.union([newcomer.windowID])
+                return CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                                   discovered: [newcomer], observedAt: CFAbsoluteTimeGetCurrent(),
+                                   offScreen: [], listed: seen)
+            }
+            engine.fullReconcile()
+            engine.adoptCreatedWindow(newcomer)
+            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
+            check(cols == expected, "scan before creation notification: \(label) expected \(expected), got \(cols)")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        do {
+            let engine = makeEngine(pointer: nil)
+            let workspace = engine.store.activeWorkspace(for: a.id)!
+            workspace.state.pageGroups = [
+                PageGroup(id: 1, firstColumn: 0, columnShares: [0.3, 0.4, 0.3], rowShares: [[1], [1], [1]])
+            ]
+            workspace.state.nextGroupId = 2
+            engine.relayout(monitor: a, animated: false)
+            let box = engine.lastApplied[996_201]!
+            Self.scriptedPlatform(of: engine).pointer = {
+                Point(x: box.x + box.width * 0.85, y: box.y + box.height * 0.5)
+            }
+            let newcomer = Self.isolatedRecord(996_223, on: a, space: 7, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            check(workspace.state.columns == [[996_201], [996_223], [996_202], [996_203]],
+                  "a full page still opens next to focus, got \(workspace.state.columns)")
+            engine.focusController.cancelPendingFocus()
+        }
+
         // 5. Pointer left behind on another (unfocused) window on the same monitor opens
         //    beside the focused column instead of splitting the stale pointer window.
         do {

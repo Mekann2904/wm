@@ -530,6 +530,23 @@ extension SelfTest {
             engine.focusController.cancelPendingFocus()
         }
 
+        func open(_ id: WindowId, in engine: Engine, scanFirst: Bool) {
+            let newcomer = Self.isolatedRecord(id, on: a, space: 7, pid: 996_299)
+            newcomer.offScreen = false
+            if scanFirst {
+                Self.scriptedPlatform(of: engine).readScan = { known, _ in
+                    let seen = known.union([id])
+                    return CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                                       discovered: [newcomer], observedAt: CFAbsoluteTimeGetCurrent(),
+                                       offScreen: [], listed: seen)
+                }
+                engine.fullReconcile()
+            } else {
+                engine.catalog.register(newcomer)
+            }
+            engine.adoptCreatedWindow(newcomer)
+        }
+
         // 4. Pointer inside the focused window splits along its normalized X-diagonals
         //    (left, right, exact center -> right, top, bottom).
         let cases: [(String, Double, Double, [[WindowId]])] = [
@@ -540,38 +557,18 @@ extension SelfTest {
             ("bottom", 0.50, 0.85, [[996_201, 996_220], [996_202], [996_203]]),
         ]
         for (label, fx, fy, expected) in cases {
-            let engine = makeEngine(pointer: nil)
-            let box = engine.lastApplied[996_201]!
-            Self.scriptedPlatform(of: engine).pointer = {
-                Point(x: box.x + box.width * fx, y: box.y + box.height * fy)
+            for scanFirst in [false, true] {
+                let engine = makeEngine(pointer: nil)
+                let box = engine.lastApplied[996_201]!
+                Self.scriptedPlatform(of: engine).pointer = {
+                    Point(x: box.x + box.width * fx, y: box.y + box.height * fy)
+                }
+                open(996_220, in: engine, scanFirst: scanFirst)
+                let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
+                check(cols == expected,
+                      "\(label) split (scan first: \(scanFirst)): expected \(expected), got \(cols)")
+                engine.focusController.cancelPendingFocus()
             }
-            let newcomer = Self.isolatedRecord(996_220, on: a, space: 7, pid: 996_299)
-            engine.catalog.register(newcomer)
-            engine.adoptCreatedWindow(newcomer)
-            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
-            check(cols == expected,
-                  "smart_split \(label) inside focused window produces \(expected) (got \(cols))")
-            engine.focusController.cancelPendingFocus()
-        }
-
-        for (label, fx, fy, expected) in cases {
-            let engine = makeEngine(pointer: nil)
-            let platform = Self.scriptedPlatform(of: engine)
-            let box = engine.lastApplied[996_201]!
-            platform.pointer = { Point(x: box.x + box.width * fx, y: box.y + box.height * fy) }
-            let newcomer = Self.isolatedRecord(996_220, on: a, space: 7, pid: 996_299)
-            newcomer.offScreen = false
-            platform.readScan = { known, _ in
-                let seen = known.union([newcomer.windowID])
-                return CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
-                                   discovered: [newcomer], observedAt: CFAbsoluteTimeGetCurrent(),
-                                   offScreen: [], listed: seen)
-            }
-            engine.fullReconcile()
-            engine.adoptCreatedWindow(newcomer)
-            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
-            check(cols == expected, "scan before creation notification: \(label) expected \(expected), got \(cols)")
-            engine.focusController.cancelPendingFocus()
         }
 
         do {
@@ -592,6 +589,29 @@ extension SelfTest {
             check(workspace.state.columns == [[996_201], [996_223], [996_202], [996_203]],
                   "a full page still opens next to focus, got \(workspace.state.columns)")
             engine.focusController.cancelPendingFocus()
+        }
+
+        let anchor: WindowId = 996_202
+        let added: WindowId = 996_224
+        let visiblePairs: [(Double, Double, [[WindowId]])] = [
+            (0.15, 0.5, [[added], [anchor]]),
+            (0.85, 0.5, [[anchor], [added]]),
+            (0.5, 0.15, [[996_201], [added, anchor]]),
+            (0.5, 0.85, [[996_201], [anchor, added]]),
+        ]
+        for (x, y, expected) in visiblePairs {
+            for scanFirst in [false, true] {
+                let engine = makeEngine(visibleColumns: 2, pointer: nil, focused: anchor)
+                let platform = Self.scriptedPlatform(of: engine)
+                let box = engine.lastApplied[anchor]!
+                platform.pointer = { Point(x: box.x + box.width * x, y: box.y + box.height * y) }
+                open(added, in: engine, scanFirst: scanFirst)
+                let workspace = engine.store.activeWorkspace(for: a.id)!
+                let shown = Self.shownColumns(workspace, of: engine, on: a)
+                check(shown == expected,
+                      "keep both tiles visible (scan first: \(scanFirst)): expected \(expected), got \(shown)")
+                engine.focusController.cancelPendingFocus()
+            }
         }
 
         // 5. Pointer left behind on another (unfocused) window on the same monitor opens

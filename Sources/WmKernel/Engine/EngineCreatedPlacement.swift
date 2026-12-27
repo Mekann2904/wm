@@ -42,7 +42,7 @@ extension Engine {
             // neighbours. One arriving from another display lands at once: the
             // window server drags a gliding frame onto the neighbour display.
             applyInsertion(createdInsertion(in: target), for: record.windowID, monitor: target.monitor,
-                           workspaceIndex: target.workspaceIndex,
+                           workspaceIndex: target.workspaceIndex, keeping: target.workspace.state.focused,
                            arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
         } else {
             let anchor = origin?.frame ?? target.monitor.frame

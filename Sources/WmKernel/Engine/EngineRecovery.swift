@@ -47,7 +47,7 @@ extension Engine {
                 let focused = target.workspace.state.focused, focused == focusedWindowID,
                 let insertion = createdInsertion(in: target)
             {
-                Model.insert(&target.workspace.state, record.windowID, insertion, policy: modelPolicy(on: target.monitor.id))
+                insertTile(insertion, for: record.windowID, in: target.workspace, on: target.monitor, keeping: focused)
                 continue
             }
             let boxes = Dictionary(uniqueKeysWithValues: entry.records.map { ($0.windowID, $0.frame) })

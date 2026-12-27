@@ -228,6 +228,7 @@ extension Engine {
         for id: WindowId,
         monitor: MonitorInfo,
         workspaceIndex: Int? = nil,
+        keeping anchor: WindowId? = nil,
         arrival: Arrival = .fromItsFrame
     ) {
         let index = workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id)
@@ -239,30 +240,40 @@ extension Engine {
                 record, to: monitor, workspace: workspace, frame: arrivedFrame(record, on: monitor))
             return
         }
-        let columnsBefore = workspace.state.columns.count
-        Model.insert(&workspace.state, id, insertion, policy: modelPolicy(on: monitor.id))
-        if workspace.state.columns.count > columnsBefore,
-            let position = findWindow(id, in: workspace.state)
-        {
-            let geometry = layoutGeometry(workspace.state, monitor: monitor)
-            let opensThePage = geometry.boxes[id].map { $0.x <= workspace.state.viewport } ?? false
-            let page = Model.pageForColumn(
-                workspace.state,
-                policy: modelPolicy(on: monitor.id),
-                column: position.column,
-                direction: opensThePage ? -1 : 1
-            )
-            if let selected = selectPage(page, workspace: workspace, monitor: monitor) {
-                workspace.state.viewport = Model.clampViewport(
-                    selected.anchor, selected.contentWidth, tilingArea(for: monitor).width)
-            }
-        }
+        insertTile(insertion, for: id, in: workspace, on: monitor, keeping: anchor)
         relayout(
             monitor: monitor,
             animated: transitionsAnimate,
             snap: arrival == .atOnce ? [id] : [],
             opening: arrival == .fromItsOpening ? [id] : []
         )
+    }
+
+    func insertTile(
+        _ insertion: Insertion?, for id: WindowId, in workspace: Workspace,
+        on monitor: MonitorInfo, keeping anchor: WindowId?
+    ) {
+        let policy = modelPolicy(on: monitor.id)
+        let columnsBefore = workspace.state.columns.count
+        Model.insert(&workspace.state, id, insertion, policy: policy)
+        guard workspace.state.columns.count > columnsBefore,
+            let position = findWindow(id, in: workspace.state) else { return }
+
+        let opensThePage: Bool
+        if let anchor, let original = findWindow(anchor, in: workspace.state),
+            abs(original.column - position.column) == 1 {
+            opensThePage = position.column < original.column
+        } else {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            opensThePage = geometry.boxes[id].map { $0.x <= workspace.state.viewport } ?? false
+        }
+        let page = Model.pageForColumn(
+            workspace.state, policy: policy, column: position.column, direction: opensThePage ? -1 : 1
+        )
+        if let selected = selectPage(page, workspace: workspace, monitor: monitor) {
+            workspace.state.viewport = Model.clampViewport(
+                selected.anchor, selected.contentWidth, tilingArea(for: monitor).width)
+        }
     }
 }
 

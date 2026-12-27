@@ -109,6 +109,9 @@ public struct WorkspaceState: Equatable, Codable {
 }
 
 public enum Model {
+    /// The greatest id a page group holds, because `nextGroupId` must stay ahead of every group.
+    static let lastGroupID: GroupId = GroupId.max - 1
+
     public static func groupAtColumn(_ state: WorkspaceState, _ column: Int) -> GroupId? {
         state.pageGroups.first {
             column >= $0.firstColumn && column < $0.firstColumn + $0.columnShares.count
@@ -200,7 +203,8 @@ public enum Model {
         }
         let snapshot = state
         state.pageGroups = state.pageGroups.filter { group in
-            !(policy.visibleColumns <= 0 || group.columnShares.isEmpty
+            !(group.id > lastGroupID
+                || policy.visibleColumns <= 0 || group.columnShares.isEmpty
                 || group.columnShares.count > policy.visibleColumns
                 || !groupRangeFits(group, snapshot.columns.count)
                 || groupMemberCount(snapshot, group) < 2)
@@ -700,6 +704,7 @@ public enum Model {
         if let existing = state.pageGroups.first(where: {
             $0.firstColumn == first && $0.columnShares.count == count
         }) { return existing.id }
+        guard (1...lastGroupID).contains(state.nextGroupId) else { return nil }
 
         var columns: [Double] = []
         var rows: [[Double]] = []

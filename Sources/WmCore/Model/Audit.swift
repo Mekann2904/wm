@@ -152,7 +152,7 @@ extension Model {
             if group.id == 0 {
                 report.append(AuditFinding(.groupIdZero, column: group.firstColumn))
             }
-            if !groupRangeFits(group, state.columns.count) {
+            if group.id > lastGroupID || !groupRangeFits(group, state.columns.count) {
                 report.append(AuditFinding(.groupsInvalid, column: group.firstColumn))
             }
         }

@@ -557,6 +557,38 @@ extension SelfTest {
             StatePersistence.load(from: path) == nil,
             "a state.json whose page group end column overflows Int is not restored"
         )
+
+        check(StatePersistence.save(good, to: path), "fixture: the two-column layout lands in state.json again")
+        var exhausted = good
+        exhausted.monitors[0].workspaces[0].state.pageGroups = [
+            PageGroup(id: GroupId.max, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[1], [1]])
+        ]
+        check(!StatePersistence.save(exhausted, to: path),
+              "a page group whose id leaves no next id is never written")
+        check(StatePersistence.load(from: path)?.monitors == good.monitors,
+              "state.json keeps the last good layout after a rejected write")
+        guard let exhaustedData = try? JSONEncoder().encode(exhausted) else {
+            check(false, "the page group fixture with no next id encodes")
+            return
+        }
+        try? exhaustedData.write(to: URL(fileURLWithPath: path))
+        check(StatePersistence.load(from: path) == nil,
+              "a state.json whose page group id leaves no next id is not restored")
+
+        let floated: [WindowId] = [10, 11]
+        var offGrid = good
+        offGrid.monitors[0].workspaces[0] = StatePersistence.WorkspaceSnapshot(
+            id: 1,
+            state: WorkspaceState(),
+            floating: floated.map {
+                StatePersistence.FloatingPlacement(id: $0, disposition: .gridOffFloating, frame: Box())
+            },
+            keptGrid: WorkspaceState(columns: [[10], [11]], pageGroups: [
+                PageGroup(id: GroupId.max, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[1], [1]])
+            ])
+        )
+        check(StatePersistence.rejection(of: offGrid) != nil,
+              "a kept layout whose page group id leaves no next id is refused")
     }
 
     mutating func floatingWorkspaceFocusSnapshotRoundTrip() {

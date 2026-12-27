@@ -331,6 +331,31 @@ extension SelfTest {
         ]
         Model.insert(&ids, 5, Insertion(column: 2, slot: 0), policy: policy)
         check(ids.nextGroupId == 42, "the next group id advances past surviving ids")
+
+        var top = WorkspaceState(columns: [[1], [2]], pageGroups: [
+            PageGroup(id: GroupId.max - 1, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[1], [1]])
+        ], nextGroupId: GroupId.max)
+        Model.pruneGroups(&top, policy: policy)
+        check(top.pageGroups.map(\.id) == [GroupId.max - 1] && top.nextGroupId == GroupId.max
+                && top.audit(policy).isEmpty,
+              "a group holding the last id below the top survives pruning: groups \(top.pageGroups.map(\.id)) next \(top.nextGroupId)")
+
+        var exhausted = WorkspaceState(
+            columns: [[1], [2], [3], [4]],
+            displayedPage: DisplayedPage(anchorWindow: 3, columnCount: 2),
+            pageGroups: [
+                PageGroup(id: 41, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[1], [1]]),
+                PageGroup(id: GroupId.max, firstColumn: 2, columnShares: [0.5, 0.5], rowShares: [[1], [1]]),
+            ],
+            nextGroupId: 42
+        )
+        Model.pruneGroups(&exhausted, policy: policy)
+        let exhaustedGroups = exhausted.pageGroups.map(\.id)
+        check(exhaustedGroups == [41] && exhausted.nextGroupId == 42
+                && exhausted.columns == [[1], [2], [3], [4]]
+                && exhausted.displayedPage == DisplayedPage(anchorWindow: 3, columnCount: 2)
+                && exhausted.audit(policy).isEmpty,
+              "pruning drops only the group whose id leaves no next id: groups \(exhaustedGroups) next \(exhausted.nextGroupId) page \(String(describing: exhausted.displayedPage))")
     }
 
     mutating func nearestInsertionTieBreak() {
@@ -726,6 +751,36 @@ extension SelfTest {
         check(displayed.displayedPage?.anchorWindow == 22, "earlier removal keeps displayed page anchor")
         Model.remove(&displayed, 22, policy: policy)
         check(displayed.displayedPage?.anchorWindow == 23, "anchor removal repairs displayed page locally")
+
+        var summit = WorkspaceState(columns: [[40], [41], [42], [43]], nextGroupId: GroupId.max - 1)
+        let summitGeometry = Model.geometry(summit, Box(width: 1000, height: 600), 0.5)
+        let minted = Model.groupVisiblePage(
+            &summit, policy: policy, geometry: summitGeometry, viewport: 0, areaWidth: 1000
+        )
+        check(minted == GroupId.max - 1 && summit.nextGroupId == GroupId.max
+                && Model.groupsValid(summit, policy: policy),
+              "the last id below the top is minted, leaving the next id at the top: minted \(String(describing: minted)) next \(summit.nextGroupId)")
+        let unminted = Model.groupVisiblePage(
+            &summit, policy: policy, geometry: summitGeometry, viewport: 1000, areaWidth: 1000
+        )
+        let summitGroups = summit.pageGroups.map(\.id)
+        check(unminted == nil && summitGroups == [GroupId.max - 1]
+                && summit.nextGroupId == GroupId.max && Model.groupsValid(summit, policy: policy),
+              "a page that finds no id left below the top gets none, and the profile minted before it stays: minted \(String(describing: unminted)) groups \(summitGroups) next \(summit.nextGroupId)")
+        let refound = Model.groupVisiblePage(
+            &summit, policy: policy, geometry: summitGeometry, viewport: 0, areaWidth: 1000
+        )
+        let refoundGroups = summit.pageGroups.map(\.id)
+        check(refound == minted && refoundGroups == summitGroups && summit.nextGroupId == GroupId.max,
+              "a page that already holds a profile keeps returning it when no id is left to mint: found \(String(describing: refound)) groups \(refoundGroups) next \(summit.nextGroupId)")
+
+        var zero = WorkspaceState(columns: [[50], [51], [52], [53]], nextGroupId: 0)
+        let zeroGeometry = Model.geometry(zero, Box(width: 1000, height: 600), 0.5)
+        let atZero = Model.groupVisiblePage(
+            &zero, policy: policy, geometry: zeroGeometry, viewport: 0, areaWidth: 1000
+        )
+        check(atZero == nil && zero.pageGroups.isEmpty && zero.nextGroupId == 0,
+              "no id below one is minted either: minted \(String(describing: atZero)) groups \(zero.pageGroups.count) next \(zero.nextGroupId)")
 
         check(near(Model.snapSplitShare(0.26), 0.25), "quarter split snaps")
         check(near(Model.snapSplitShare(0.34), 1.0 / 3.0), "third split snaps")

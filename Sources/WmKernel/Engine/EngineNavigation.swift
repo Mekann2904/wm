@@ -635,6 +635,17 @@ extension Engine {
         else { return }
         workspace.state.columns[first.column][first.slot] = other
         workspace.state.columns[second.column][second.slot] = focused
+        if let page = workspace.state.displayedPage,
+            page.anchorWindow == focused || page.anchorWindow == other
+        {
+            let (anchorColumn, partnerColumn) = page.anchorWindow == focused
+                ? (first.column, second.column)
+                : (second.column, first.column)
+            // A trade inside the page keeps the page on its columns: the other window anchors it.
+            if partnerColumn > anchorColumn, partnerColumn - anchorColumn < page.columnCount {
+                workspace.state.displayedPage?.anchorWindow = page.anchorWindow == focused ? other : focused
+            }
+        }
 
         relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("move \(direction) enqueued elapsed=\(Trace.ms(moveStart))")

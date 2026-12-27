@@ -337,6 +337,74 @@ extension SelfTest {
         check(near(workspace.state.viewport, viewport),
               "the stored viewport stays on the page the user was reading")
         engine.focusController.cancelPendingFocus()
+
+        let moveDisplay = Self.isolatedDisplay(980, x: 980_000)
+        func movedFixture(page anchor: Int, focused: Int) -> (engine: Engine, workspace: Workspace, ids: [WindowId]) {
+            let ids: [WindowId] = (0..<3).map { 997_961 + WindowId($0) }
+            let fixture = Self.creationFixture(
+                monitors: [moveDisplay], tiled: ids,
+                pointer: Point(x: moveDisplay.frame.x + 500, y: 400), focused: ids[focused])
+            fixture.workspace.state.displayedPage = DisplayedPage(anchorWindow: ids[anchor], columnCount: 2)
+            fixture.engine.relayout(monitor: moveDisplay, animated: false)
+            return (fixture.engine, fixture.workspace, ids)
+        }
+        func onScreen(_ engine: Engine) -> [WindowId] {
+            let area = engine.tilingArea(for: moveDisplay)
+            return engine.lastApplied
+                .filter { $0.value.visibleWithinWidth(of: area) }
+                .sorted { $0.value.x < $1.value.x }
+                .map(\.key)
+        }
+        func pageWindows(_ workspace: Workspace) -> [WindowId] {
+            guard let displayed = workspace.state.displayedPage,
+                let first = workspace.state.columns.firstIndex(where: { $0.contains(displayed.anchorWindow) }),
+                displayed.columnCount > 0
+            else { return [] }
+            let end = min(workspace.state.columns.count, first + displayed.columnCount)
+            return first < end ? workspace.state.columns[first..<end].flatMap { $0 } : []
+        }
+
+        for trade in [(0, 0, Engine.FocusDirection.right), (0, 1, .left), (1, 1, .right), (1, 2, .left)] {
+            let fixture = movedFixture(page: trade.0, focused: trade.1)
+            let mover = fixture.engine
+            let workspace = fixture.workspace
+            let reading = [fixture.ids[trade.0], fixture.ids[trade.0 + 1]]
+            defer { mover.focusController.cancelPendingFocus() }
+            check(onScreen(mover) == reading,
+                  "fixture: the display shows the page \(reading) (on screen \(onScreen(mover)))")
+            let viewport = workspace.state.viewport
+
+            mover.moveWindow(direction: trade.2)
+
+            check(onScreen(mover) == [reading[1], reading[0]],
+                  "a move that trades two windows of the page leaves both on screen, each in the other's place: "
+                    + "page \(reading) moved \(fixture.ids[trade.1]) \(trade.2) on screen \(onScreen(mover)) columns \(workspace.state.columns)")
+            check(workspace.state.displayedPage == DisplayedPage(anchorWindow: reading[1], columnCount: 2),
+                  "the page a move leaves behind names the columns the user was reading: page \(String(describing: workspace.state.displayedPage))")
+            check(Model.displayedPageValid(workspace.state, policy: mover.modelPolicy(on: moveDisplay.id)),
+                  "the page a move leaves behind is valid: page \(String(describing: workspace.state.displayedPage)) columns \(workspace.state.columns)")
+            check(near(workspace.state.viewport, viewport),
+                  "a move inside the page does not scroll: before \(viewport) after \(workspace.state.viewport)")
+            check(mover.focusedWindowID == fixture.ids[trade.1],
+                  "the moved window keeps the focus (focused \(String(describing: mover.focusedWindowID)))")
+        }
+
+        for away in [(0, 1, Engine.FocusDirection.right), (1, 1, .left)] {
+            let fixture = movedFixture(page: away.0, focused: away.1)
+            let mover = fixture.engine
+            let workspace = fixture.workspace
+            let moved = fixture.ids[away.1]
+            defer { mover.focusController.cancelPendingFocus() }
+
+            mover.moveWindow(direction: away.2)
+
+            check(onScreen(mover).contains(moved) && mover.focusedWindowID == moved,
+                  "a move that carries the focused window off the page brings it back into view: "
+                    + "moved \(moved) \(away.2) on screen \(onScreen(mover)) columns \(workspace.state.columns)")
+            check(pageWindows(workspace) == onScreen(mover)
+                    && Model.displayedPageValid(workspace.state, policy: mover.modelPolicy(on: moveDisplay.id)),
+                  "the page a move across its edge leaves behind names the windows on screen: page \(String(describing: workspace.state.displayedPage)) on screen \(onScreen(mover))")
+        }
     }
 
     mutating func densityIncreaseRecordsTheWiderPage() {

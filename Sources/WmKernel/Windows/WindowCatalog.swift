@@ -49,6 +49,7 @@ public final class WindowCatalog {
     }
 
     package private(set) var windowServerIDs: Set<WindowId>?
+    private(set) var discoveredIDs: Set<WindowId> = []
     private(set) var recycledIDs: Set<WindowId> = []
     private(set) var removedIDs: Set<WindowId> = []
     private(set) var lastScanFailed = false
@@ -128,6 +129,7 @@ public final class WindowCatalog {
             windowServerIDs = nil
         }
         lastScanFailed = scan.listed == nil
+        discoveredIDs.removeAll(keepingCapacity: true)
         recycledIDs.removeAll(keepingCapacity: true)
         removedIDs.removeAll(keepingCapacity: true)
         if scan.listed != nil, !scan.ownerPIDs.isEmpty {
@@ -148,6 +150,7 @@ public final class WindowCatalog {
             for record in scan.discovered
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
                 records[record.windowID] = record
+                discoveredIDs.insert(record.windowID)
                 if record.isFixedSize { fixedSizeCount += 1 }
             }
             recordsLock.unlock()
@@ -226,6 +229,7 @@ public final class WindowCatalog {
 
     public func forget(_ id: WindowId) {
         recordsLock.lock()
+        discoveredIDs.remove(id)
         if let removed = records.removeValue(forKey: id), removed.isFixedSize {
             fixedSizeCount -= 1
         }

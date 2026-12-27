@@ -41,6 +41,15 @@ extension Engine {
             touched.insert(target.monitor.id)
         }
         for entry in tiles.values {
+            let target = entry.target
+            if entry.records.count == 1, let record = entry.records.first,
+                catalog.discoveredIDs.contains(record.windowID), !record.offScreen,
+                let focused = target.workspace.state.focused, focused == focusedWindowID,
+                let insertion = createdInsertion(in: target)
+            {
+                Model.insert(&target.workspace.state, record.windowID, insertion, policy: modelPolicy(on: target.monitor.id))
+                continue
+            }
             let boxes = Dictionary(uniqueKeysWithValues: entry.records.map { ($0.windowID, $0.frame) })
             let recovered = Model.reconstruct(boxes, tilingArea(for: entry.target.monitor).x)
             entry.target.workspace.state.columns.append(contentsOf: recovered.columns)

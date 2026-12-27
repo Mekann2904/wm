@@ -183,9 +183,7 @@ extension Engine {
         _ id: WindowId,
         at point: Point?,
         preferring preferred: MonitorInfo? = nil,
-        arrival: Arrival = .fromItsFrame,
-        fallback: Insertion? = nil,
-        preferFocusedTarget: Bool = false
+        arrival: Arrival = .fromItsFrame
     ) {
         guard let destination = Engine.insertionDestination(
             point: point,
@@ -196,34 +194,17 @@ extension Engine {
             let point,
             let workspace = store.activeWorkspace(for: destination.monitor.id)
         else {
-            applyInsertion(fallback, for: id, monitor: destination.monitor, arrival: arrival)
+            applyInsertion(nil, for: id, monitor: destination.monitor, arrival: arrival)
             return
         }
         let context = dropPlanContext(
             monitor: destination.monitor,
             workspaceIndex: store.activeWorkspaceIndex(for: destination.monitor.id)
         )
-        let contentPt = context.contentPoint(point)
-        let planned: Insertion?
-        if preferFocusedTarget,
-            let focusedID = workspace.state.focused,
-            let focusedBox = context.targets[focusedID]
-        {
-            // Hyprland smart_split-style placement: when the pointer is inside the focused window,
-            // split along its normalized X-diagonals; if the pointer was left behind on another
-            // window or gap (e.g. after keyboard focus navigation), open beside the focused column.
-            planned = focusedBox.contains(contentPt)
-                ? Model.planInsertion(workspace.state, [focusedID: focusedBox], contentPt)
-                : nil
-        } else {
-            planned = Model.planInsertion(
-                workspace.state,
-                context.targets,
-                contentPt,
-                dropArea: context.dropArea
-            )
-        }
-        applyInsertion(planned ?? fallback, for: id, monitor: destination.monitor, arrival: arrival)
+        let planned = Model.planInsertion(
+            workspace.state, context.targets, context.contentPoint(point), dropArea: context.dropArea
+        )
+        applyInsertion(planned, for: id, monitor: destination.monitor, arrival: arrival)
     }
 
     package static func insertionDestination(

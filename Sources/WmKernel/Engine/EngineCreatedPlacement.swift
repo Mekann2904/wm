@@ -41,10 +41,9 @@ extension Engine {
             // A window opened on the display it is placed on glides in with its
             // neighbours. One arriving from another display lands at once: the
             // window server drags a gliding frame onto the neighbour display.
-            insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor,
-                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce,
-                         fallback: besideTheFocusedColumn(of: target.workspace),
-                         preferFocusedTarget: true)
+            applyInsertion(createdInsertion(in: target), for: record.windowID, monitor: target.monitor,
+                           workspaceIndex: target.workspaceIndex,
+                           arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
         } else {
             let anchor = origin?.frame ?? target.monitor.frame
             let frame = floatLanding(
@@ -58,8 +57,25 @@ extension Engine {
         return true
     }
 
-    /// The column after the focused one of `workspace`, where a window a pointer on no window goes.
-    func besideTheFocusedColumn(of workspace: Workspace) -> Insertion? {
-        workspace.state.focused.flatMap { findWindow($0, in: workspace.state) }.map { Insertion(column: $0.column + 1) }
+    func createdInsertion(in target: AdmissionTarget) -> Insertion? {
+        let state = target.workspace.state
+        let focus = state.focused.flatMap { findWindow($0, in: state) }
+        let beside = focus.map { Insertion(column: $0.column + 1) }
+        guard let point = pointerLocation(), target.monitor.frame.contains(point) else { return beside }
+        let context = dropPlanContext(monitor: target.monitor, workspaceIndex: target.workspaceIndex)
+        let content = context.contentPoint(point)
+        guard let focused = state.focused, focus != nil else {
+            return Model.planInsertion(state, context.targets, content, dropArea: context.dropArea)
+        }
+        guard let box = context.targets[focused], box.contains(content),
+            var split = Model.planInsertion(state, [focused: box], content) else { return beside }
+        // A full group defers a joining column to the next page. Creation keeps the requested edge.
+        if !split.vertical, let group = split.group,
+            state.pageGroups.contains(where: {
+                $0.id == group && $0.columnShares.count >= visibleColumns(on: target.monitor.id)
+            }) {
+            split.group = nil
+        }
+        return split
     }
 }

@@ -896,11 +896,22 @@ extension SelfTest {
             ),
             "raise: floating target keeps AXRaise"
         )
+        let pid: pid_t = 998_882
+        DarwinWindowWriter.forgetProcess(pid: pid)
+        defer { DarwinWindowWriter.forgetProcess(pid: pid) }
+        for _ in 0..<2 {
+            DarwinWindowWriter.recordFocusRead(pid: pid, reported: 10, target: 10)
+        }
         check(
-            DarwinWindowWriter.shouldPromoteDirectFocus(reported: 10, target: 10, priorConfirmations: 0) == (false, 1)
-                && DarwinWindowWriter.shouldPromoteDirectFocus(reported: 10, target: 10, priorConfirmations: 1) == (true, 2)
-                && DarwinWindowWriter.shouldPromoteDirectFocus(reported: 11, target: 10, priorConfirmations: 1) == (false, 0),
-            "focus direct-write cache promotes after two confirmed read-backs and resets on mismatch"
+            DarwinWindowWriter.focusStrategy(for: pid) == .verifyReadBack,
+            "matching an already focused window twice does not prove that the app can switch windows"
+        )
+        for _ in 0..<2 {
+            DarwinWindowWriter.recordFocusRead(pid: pid, reported: 10, target: 11)
+        }
+        check(
+            DarwinWindowWriter.focusStrategy(for: pid) == .directMainFallback,
+            "a read-only focus attribute still learns the AXMain path after two failed switches"
         )
         let focusProbeEngine = Self.isolatedEngine(config: Config())
         Self.scriptedPlatform(of: focusProbeEngine).runningApplication = { _ in true }

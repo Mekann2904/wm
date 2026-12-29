@@ -99,10 +99,11 @@ extension Engine: KernelInbox {
         case .windowGoneVerified(let id, let listedOwnerPID):
             windowDestroyedNow(id, verifiedListedOwnerPID: .some(listedOwnerPID))
         case .focused(let id, let pid), .mainChanged(let id, let pid):
-            guard catalog.records[id] != nil else {
+            guard let record = catalog.records[id] else {
                 adoptMissedWindow(id, of: pid)
                 break
             }
+            guard record.pid == pid else { break }
             acknowledgeFocusReport(
                 id,
                 acknowledgeWorkspace: !hasActiveTransition(forWindow: id),

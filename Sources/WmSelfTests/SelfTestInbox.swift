@@ -457,6 +457,17 @@ extension SelfTest {
               "a focus report for a window the kernel holds no record of asks its application for the window and adopts it (record \(engine.catalog.records[missed.windowID] != nil))")
         check(engine.focusedWindowID == missed.windowID,
               "the adopted window takes the focus as the frontmost application's focused one (focus \(String(describing: engine.focusedWindowID)))")
+
+        engine.tell(.focused(first.windowID, missed.pid))
+        check(engine.focusedWindowID == missed.windowID,
+              "a late focus notification from a previous owner cannot select a reused window ID")
+        engine.tell(.focused(missed.windowID, missed.pid))
+        engine.tell(.mainChanged(first.windowID, missed.pid))
+        check(engine.focusedWindowID == missed.windowID,
+              "a late main-window notification must match the current owner")
+        engine.tell(.focused(first.windowID, first.pid))
+        check(engine.focusedWindowID == first.windowID,
+              "the current owner can still report focus for the same window ID")
     }
 
     mutating func anApplicationWithoutRecordsThatTakesFocusGetsALaunchProbe() {

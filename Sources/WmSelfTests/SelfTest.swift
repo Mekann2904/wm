@@ -173,6 +173,7 @@ public struct SelfTest {
         test.preMigrationPinKeysStillRestore()
         test.pluginStateRoundTrip()
         test.rebuildHandoverPreservesLayout()
+        test.typingKeepsFocusUntilPointerMoves()
         test.passiveFocusCannotNavigateNeighbour()
         test.focusSelectionsAreScopedAndSingleUse()
         test.focusRequestIsScopedToItsDisplay()

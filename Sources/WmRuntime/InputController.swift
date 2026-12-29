@@ -17,6 +17,7 @@ package final class InputController: InputExtensionClaiming {
     private var mainStallObserver: CFRunLoopObserver?
     private var mainTurnStartedAt: CFAbsoluteTime = 0
     private var pointerTimer: Timer?
+    private var keyboardOwnsFocus = false
     private var optionTapTimer: Timer?
     private var tapRecovery = TapRecovery()
     private var previousTick: DispatchTime?
@@ -251,6 +252,7 @@ package final class InputController: InputExtensionClaiming {
             self.previousTick = now
             self.attemptTapRecovery()
             guard let engine,
+                !self.keyboardOwnsFocus,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
                 !self.launcherHoldsFocus,
@@ -313,6 +315,7 @@ package final class InputController: InputExtensionClaiming {
     /// The chords the controller follows start over. A stopped controller keeps none, and a tap
     /// the system disabled lost the events of the gap, the releases included.
     private func forgetChords() {
+        keyboardOwnsFocus = false
         optionTapTimer?.invalidate()
         optionTapTimer = nil
         optionWatch = OptionTapWatch()
@@ -372,6 +375,7 @@ package final class InputController: InputExtensionClaiming {
             }
             return true
         case .keyDown:
+            keyboardOwnsFocus = true
             let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
             if flags.contains(.maskCommand), !flags.contains(.maskAlternate),
@@ -436,10 +440,12 @@ package final class InputController: InputExtensionClaiming {
             noteClick(at: Point(x: event.location.x, y: event.location.y))
             return true
         case .leftMouseDragged:
+            keyboardOwnsFocus = false
             let dragged = event.location
             engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y), dragged: true)
             return true
         case .mouseMoved:
+            keyboardOwnsFocus = false
             let location = event.location
             let point = Point(x: location.x, y: location.y)
             engine?.notePointerEvent(point)
@@ -544,6 +550,7 @@ package final class InputController: InputExtensionClaiming {
     /// A mouse button went down at `point`: the kernel notes where, and the input extension
     /// lets go of the focus it held.
     package func noteClick(at point: Point) {
+        keyboardOwnsFocus = false
         engine?.notePointerEvent(point)
         engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
         keyPanelInput?.releaseFocusHold()

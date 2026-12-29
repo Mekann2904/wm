@@ -5,6 +5,52 @@ import WmKernel
 import WmRuntime
 
 extension SelfTest {
+    mutating func typingKeepsFocusUntilPointerMoves() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        var now = CFAbsoluteTimeGetCurrent()
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { now })
+        let left = Self.isolatedRecord(997_805, on: monitor, space: 7)
+        let right = Self.isolatedRecord(997_806, on: monitor, space: 7)
+        engine.activeSpaceID = 7
+        for record in [left, right] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[left.windowID], [right.windowID]], focused: left.windowID)
+        engine.relayout(monitor: monitor, animated: false)
+        let point = Point(x: monitor.frame.x + 100, y: 200)
+        Self.scriptedPlatform(of: engine).pointer = { point }
+        let input = InputController()
+        input.engine = engine
+        let timer = input.startPointerTracking(engine: engine)
+        defer {
+            input.stop()
+            engine.focusController.cancelPendingFocus()
+        }
+        _ = engine.focusWindow(right.windowID)
+        guard let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+            let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                               mouseCursorPosition: CGPoint(x: point.x + 20, y: point.y), mouseButton: .left)
+        else { return check(false, "keyboard focus fixture creates local events") }
+        key.flags = []
+        key.location = CGPoint(x: point.x, y: point.y)
+        let context = Unmanaged.passUnretained(input).toOpaque()
+        check(InputController.relay(type: .keyDown, event: key, userInfo: context) != nil,
+              "typing passes the key through to the selected window")
+        _ = InputController.relay(type: .keyUp, event: key, userInfo: context)
+        now += 5
+        timer.fire()
+        check(engine.focusedWindowID == right.windowID,
+              "a stationary pointer cannot take keyboard focus after the command intent expires")
+        _ = InputController.relay(type: .mouseMoved, event: move, userInfo: context)
+        check(engine.focusedWindowID == left.windowID, "moving the pointer resumes follow-mouse after typing")
+        _ = engine.focusWindow(right.windowID)
+        now += 5
+        timer.fire()
+        check(engine.focusedWindowID == left.windowID, "pointer movement also re-enables stationary tracking")
+    }
+
     mutating func passiveFocusCannotNavigateNeighbour() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

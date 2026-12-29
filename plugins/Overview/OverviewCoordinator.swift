@@ -483,10 +483,17 @@ final class OverviewCoordinator: OverviewPresenting {
         lastReveal = reveal
         Trace.log(
             "overview reveal monitor=\(reveal.monitor) after_ms=\(Int(reveal.afterMs)) "
-                + "draw_ms=\(Trace.ms(tDrawStart, tFlushStart)) flush_ms=\(Trace.ms(tFlushStart, tFlushEnd)) "
+                + "draw_ms=\(Self.formatMs(tDrawStart, tFlushStart)) flush_ms=\(Self.formatMs(tFlushStart, tFlushEnd)) "
                 + "timed_out=\(timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
                 + "ready=\(reveal.ready)/\(reveal.wanted) refused=\(refused.count)"
         )
+    }
+
+    private static func formatMs(_ from: CFAbsoluteTime, _ to: CFAbsoluteTime) -> String {
+        let tenths = Int64(((to - from) * 10_000.0).rounded())
+        let negative = tenths < 0
+        let absTenths = negative ? -tenths : tenths
+        return negative ? "-\(absTenths / 10).\(absTenths % 10)ms" : "\(absTenths / 10).\(absTenths % 10)ms"
     }
 
     private func presentedActiveWorkspace() -> Set<WindowId>? {

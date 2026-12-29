@@ -389,7 +389,9 @@ final class OverviewCoordinator: OverviewPresenting {
         )
     }
 
-    private static let allCardsSyncTimeout: TimeInterval = 0.16
+    /// Keep the full-board sync window tight enough that slow unseeded inactive-workspace captures
+    /// do not delay reveal once the active workspace's single-IPC batch capture is already fresh.
+    private static let allCardsSyncTimeout: TimeInterval = 0.03
     private static let contentPresentationTimeout: TimeInterval = 0.75
 
     private func schedulePresentationTimeout() {
@@ -423,8 +425,10 @@ final class OverviewCoordinator: OverviewPresenting {
         // The gate counts the pictures this open took alone: a seed of the shown workspace is
         // the window as it was, and the overlay comes up over the window as it is.
         let fresh = source.captureFresh()
+        let ready = source.captureReady()
         let refused = source.captureRefused.intersection(wanted)
         let activeWorkspace = presentedActiveWorkspace()
+        let seededInactive = activeWorkspace.map { ready.subtracting($0) } ?? []
         let activeGate = OverviewAppearance.revealGateWanted(
             all: wanted,
             activeWorkspace: activeWorkspace,
@@ -434,12 +438,12 @@ final class OverviewCoordinator: OverviewPresenting {
             all: wanted,
             activeWorkspace: activeWorkspace,
             imageRefused: refused,
+            seededInactive: seededInactive,
             waitForAll: waitForAllCards && !timedOut
         )
         guard OverviewAppearance.contentReadyToPresent(
             wanted: gate, ready: fresh, timedOut: timedOut
         ) else { return }
-        let ready = source.captureReady()
 
         allCardsTimeout?.cancel()
         allCardsTimeout = nil
@@ -452,14 +456,17 @@ final class OverviewCoordinator: OverviewPresenting {
         } else {
             presentedPanels = Array(panels.values)
         }
+        let tDrawStart = CFAbsoluteTimeGetCurrent()
         for panel in presentedPanels {
             panel.contentView?.needsDisplay = true
             panel.contentView?.displayIfNeeded()
         }
+        let tFlushStart = CFAbsoluteTimeGetCurrent()
         // The alpha raise fades in whatever the backing holds. A layer-backed view's drawing lands
         // at the next CoreAnimation commit, so the commit is forced first: the first frame of the
         // fade holds the cards, not the backing's earlier content.
         CATransaction.flush()
+        let tFlushEnd = CFAbsoluteTimeGetCurrent()
         for panel in presentedPanels {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
@@ -476,6 +483,7 @@ final class OverviewCoordinator: OverviewPresenting {
         lastReveal = reveal
         Trace.log(
             "overview reveal monitor=\(reveal.monitor) after_ms=\(Int(reveal.afterMs)) "
+                + "draw_ms=\(Trace.ms(tDrawStart, tFlushStart)) flush_ms=\(Trace.ms(tFlushStart, tFlushEnd)) "
                 + "timed_out=\(timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
                 + "ready=\(reveal.ready)/\(reveal.wanted) refused=\(refused.count)"
         )

@@ -209,6 +209,40 @@ extension SelfTest {
               "a reload while closed asks the pictures only to stay closed")
         engine.setOverview(open: false, monitorID: nil)
         check(pictures.closes == 1, "a close of closed pictures changes nothing")
+
+        // A2: forceCopy creates a standalone CGImage even for a 1:1 thumbnail-format image so
+        // cropped sub-images never retain a 23 MiB full-display CGDataProvider.
+        let thumb = DarwinPictures.downscale(Self.plainImage(width: 40, height: 30), toWidth: 40, height: 30)
+        let passthrough = DarwinPictures.downscale(thumb, toWidth: 40, height: 30)
+        let forced = DarwinPictures.downscale(thumb, toWidth: 40, height: 30, forceCopy: true)
+        check(passthrough === thumb, "1:1 thumbnail-format downscale passes through when forceCopy is false")
+        check(forced !== thumb && forced.width == 40 && forced.height == 30,
+              "1:1 thumbnail-format downscale allocates a detached copy when forceCopy is true")
+
+        // A2: batch capture occlusion guard flags cards covered by a front foreign window while
+        // ignoring our own process's windows and windows behind the target card.
+        let leftFrame = Box(x: 0, y: 40, width: 500, height: 800)
+        let rightFrame = Box(x: 510, y: 40, width: 500, height: 800)
+        let ownPID: pid_t = 4242
+        let snapshots = [
+            CGWindowSnapshot(id: 9001, pid: ownPID, layer: 20, ownerName: "wm",
+                             bounds: Box(x: 0, y: 40, width: 1010, height: 800), onScreen: true),
+            CGWindowSnapshot(id: 9002, pid: 700, layer: 10, ownerName: "NotificationCenter",
+                             bounds: Box(x: 600, y: 50, width: 320, height: 120), onScreen: true),
+            CGWindowSnapshot(id: 1001, pid: 100, layer: 0, ownerName: "Left", bounds: leftFrame, onScreen: true),
+            CGWindowSnapshot(id: 1002, pid: 200, layer: 0, ownerName: "Right", bounds: rightFrame, onScreen: true),
+            CGWindowSnapshot(id: 9003, pid: 800, layer: 0, ownerName: "Behind",
+                             bounds: Box(x: 10, y: 50, width: 400, height: 400), onScreen: true),
+            CGWindowSnapshot(id: 9004, pid: 1, layer: -2147483623, ownerName: "Wallpaper",
+                             bounds: Box(x: 0, y: 0, width: 1200, height: 900), onScreen: true),
+        ]
+        let occluded = DarwinPictures.occludedBatchWindowIDs(
+            targets: [(id: 1001, frame: leftFrame), (id: 1002, frame: rightFrame)],
+            onScreenWindows: snapshots,
+            ownPID: ownPID
+        )
+        check(occluded == [1002],
+              "occludedBatchWindowIDs flags only cards covered by a foreign window in front (\(occluded))")
     }
 }
 

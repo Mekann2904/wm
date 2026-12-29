@@ -117,6 +117,27 @@ extension SelfTest {
         )
     }
 
+    mutating func overviewMixedBackingScaleCaptureBuffersMatchDrawnRects() {
+        captureSlotsMatchDrawnRects(
+            presented: MonitorInfo(id: 841, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                   frame: Box(x: 0, y: 0, width: 1000, height: 800), backingScale: 2),
+            sidebar: MonitorInfo(id: 842, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+                                 frame: Box(x: 1000, y: 0, width: 1000, height: 800), backingScale: 1),
+            windows: (presented: WindowId(71), sidebar: WindowId(72)),
+            sidebarWorkspaces: 1,
+            geometry: "Retina presenting with 1x sidebar"
+        )
+        captureSlotsMatchDrawnRects(
+            presented: MonitorInfo(id: 851, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                   frame: Box(x: 0, y: 0, width: 1000, height: 800), backingScale: 1),
+            sidebar: MonitorInfo(id: 852, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+                                 frame: Box(x: 1000, y: 0, width: 1000, height: 800), backingScale: 2),
+            windows: (presented: WindowId(81), sidebar: WindowId(82)),
+            sidebarWorkspaces: 1,
+            geometry: "1x presenting with Retina sidebar"
+        )
+    }
+
     private mutating func captureSlotsMatchDrawnRects(
         presented a: MonitorInfo,
         sidebar b: MonitorInfo,
@@ -186,8 +207,8 @@ extension SelfTest {
                 "\(geometry): window \(id) gets a capture buffer and a drawn rect while the overview presents"
             )
             if let slot, let drawn {
-                let drawnWidth = drawn.width * monitor.backingScale
-                let drawnHeight = drawn.height * monitor.backingScale
+                let drawnWidth = drawn.width * a.backingScale
+                let drawnHeight = drawn.height * a.backingScale
                 check(
                     abs(Double(slot.width) - drawnWidth) <= 1
                         && abs(Double(slot.height) - drawnHeight) <= 1,
@@ -277,6 +298,25 @@ extension SelfTest {
               "a seeded window exposes its thumbnail without a stream")
         check(pictures.ready().contains(id),
               "the reveal predicate counts a seeded window as ready")
+        let cropped = DarwinPictures.cropRect(
+            windowFrame: Box(x: 100, y: 50, width: 400, height: 300),
+            captureRect: Box(x: 0, y: 0, width: 1000, height: 600),
+            imageWidth: 2000,
+            imageHeight: 1200
+        )
+        check(
+            cropped == CGRect(x: 200, y: 100, width: 800, height: 600),
+            "batch capture cropRect scales window frame into Retina image pixels (got \(String(describing: cropped)))"
+        )
+        Trace.Metrics.reset()
+        Trace.Metrics.record(.axSkipRaise, 2)
+        Trace.Metrics.record(.wsWindowListCacheHit, 3)
+        let metrics = Trace.Metrics.snapshot()
+        check(
+            metrics[.axSkipRaise] == 2 && metrics[.wsWindowListCacheHit] == 3,
+            "Trace.Metrics records and snapshots IPC counters accurately"
+        )
+        Trace.Metrics.reset()
     }
 
     /// The frame interval is the config's, and the config takes any count of milliseconds from
@@ -687,6 +727,40 @@ extension SelfTest {
             DarwinPictures.imageRequestSize(slot: nil)
                 == PictureSize(width: 160, height: 200),
             "a card without a slot size stores its image at a plain default"
+        )
+    }
+
+    mutating func captureFirstImageResolutionPolicy() {
+        let native = PictureSize(width: 1000, height: 800)
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 1600, slotHeight: 1280, native: native)
+                == .bestResolution,
+            "cards larger than 1x nominal points capture at best resolution"
+        )
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 900, slotHeight: 720, native: native)
+                == .bestResolution,
+            "intermediate cards (0.5x–1x nominal) capture at best resolution to avoid double-resampling blur"
+        )
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 1000, slotHeight: 800, native: native)
+                == .nominalResolution,
+            "exact 1x nominal cards capture at nominal resolution without a second resample"
+        )
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 500, slotHeight: 400, native: native)
+                == .nominalResolution,
+            "half-nominal cards capture at nominal resolution (2:1 pre-decimation)"
+        )
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 300, slotHeight: 240, native: native)
+                == .nominalResolution,
+            "small sidebar cards capture at nominal resolution"
+        )
+        check(
+            DarwinPictures.captureResolutionOption(slotWidth: 500, slotHeight: 400, native: nil)
+                == .bestResolution,
+            "cards without a known native size default to best resolution"
         )
     }
 

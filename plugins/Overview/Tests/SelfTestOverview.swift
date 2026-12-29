@@ -31,6 +31,7 @@ extension Feature: PluginSelfTests {
         { test in presentingDisplayRules(&test) },
         { test in dragEndsAtCloseRules(&test) },
         { test in cardDrawRules(&test) },
+        { test in cardPixelAlignmentRules(&test) },
         { test in refreshAfterRebuildRules(&test) },
     ]
 
@@ -335,6 +336,12 @@ private func appearanceRules(_ test: inout SelfTest) {
             all: [1, 2, 3], activeWorkspace: [1], imageRefused: [3], waitForAll: true
         ) == [1, 2],
         "staged reveal gate waits for every non-refused card during the initial sync window"
+    )
+    test.check(
+        OverviewAppearance.stagedRevealGateWanted(
+            all: [1, 2, 3], activeWorkspace: [1], imageRefused: [3], seededInactive: [2], waitForAll: true
+        ) == [1],
+        "staged reveal gate does not stall on inactive cards that already have a seed snapshot"
     )
     test.check(
         OverviewAppearance.stagedRevealGateWanted(
@@ -811,6 +818,41 @@ private func cardDrawRules(_ test: inout SelfTest) {
     NSGraphicsContext.restoreGraphicsState()
     let asks = kernel.pictureAsks(999_601)
     test.check(asks == 1, "a card takes its picture under one lock (asks \(asks))")
+}
+
+/// Cards snap onto the panel's backing pixel grid so 1:1 thumbnails blit without subpixel shift,
+/// and interpolation switches to `.none` only when image and backing dimensions match exactly.
+private func cardPixelAlignmentRules(_ test: inout SelfTest) {
+    let raw = CGRect(x: 100.3, y: 50.6, width: 320.2, height: 240.3)
+    let aligned2x = OverviewAppearance.pixelAlignedRect(raw, backingScale: 2)
+    test.check(
+        near(Double(aligned2x.origin.x * 2), Double((aligned2x.origin.x * 2).rounded()))
+            && near(Double(aligned2x.origin.y * 2), Double((aligned2x.origin.y * 2).rounded()))
+            && near(Double(aligned2x.size.width * 2), 640)
+            && near(Double(aligned2x.size.height * 2), 481),
+        "2x pixel alignment snaps origin and size onto half-point backing pixels (got \(aligned2x))"
+    )
+    let aligned1x = OverviewAppearance.pixelAlignedRect(raw, backingScale: 1)
+    test.check(
+        near(Double(aligned1x.origin.x), 100)
+            && near(Double(aligned1x.origin.y), 51)
+            && near(Double(aligned1x.size.width), 320)
+            && near(Double(aligned1x.size.height), 240),
+        "1x pixel alignment snaps origin and size onto whole points (got \(aligned1x))"
+    )
+    let tiny = OverviewAppearance.pixelAlignedRect(CGRect(x: 0.1, y: 0.1, width: 0.1, height: 0.1), backingScale: 2)
+    test.check(
+        near(Double(tiny.size.width * 2), 1) && near(Double(tiny.size.height * 2), 1),
+        "degenerate card rects floor at one backing pixel (got \(tiny))"
+    )
+    test.check(
+        OverviewAppearance.cardInterpolation(imageWidth: 640, imageHeight: 481, rect: aligned2x, backingScale: 2) == .none,
+        "a 1:1 card thumbnail blits without resampling"
+    )
+    test.check(
+        OverviewAppearance.cardInterpolation(imageWidth: 640, imageHeight: 480, rect: aligned2x, backingScale: 2) == .high,
+        "a card thumbnail that does not match its backing pixels resamples at high quality"
+    )
 }
 
 /// A refresh after the plans were rebuilt for shown panels, or for a workspace change that

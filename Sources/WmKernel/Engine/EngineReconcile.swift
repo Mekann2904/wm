@@ -596,8 +596,67 @@ extension Engine {
         for id in demand.wanted {
             cards[id] = PictureCard(slot: slots[id], native: demand.natives[id])
         }
+        let batch: PictureBatchCapture?
+        if case .open = stage {
+            batch = activeBatchCapture(wanted: demand.wanted)
+        } else {
+            batch = nil
+        }
         return PictureWant(
-            cards: cards, order: demand.ordered, frameIntervalMs: config.captureFrameIntervalMs, stage: stage)
+            cards: cards, order: demand.ordered, frameIntervalMs: config.captureFrameIntervalMs,
+            stage: stage, batchCapture: batch
+        )
+    }
+
+    /// Computes a single-IPC screen capture rect and per-window crop frames for non-overlapping
+    /// visible tiled windows on the presented monitor when no floaters or overlays can occlude them.
+    private func activeBatchCapture(wanted: Set<WindowId>) -> PictureBatchCapture? {
+        guard let monitorID = overviewOpenMonitorID,
+            let monitor = store.monitor(with: monitorID),
+            !slideInFlight(on: monitorID),
+            pinnedPlacements.values.allSatisfy({ $0.monitor != monitorID }),
+            region.isRegionVacant
+        else { return nil }
+        let activeIndex = store.activeWorkspaceIndex(for: monitorID)
+        guard let workspace = workspaceContext(monitorID: monitorID, index: activeIndex)?.workspace,
+            workspace.grid.isOn,
+            workspace.floating.isEmpty,
+            !workspace.overlayRetreat,
+            layoutPin(monitor: monitorID, workspaceIndex: activeIndex) == nil
+        else { return nil }
+        let resolved = resolveTargets(monitor: monitor, workspaceIndex: activeIndex)
+        let screen = monitor.frame
+        var windows: [WindowId: Box] = [:]
+        var minX = Double.infinity
+        var minY = Double.infinity
+        var maxX = -Double.infinity
+        var maxY = -Double.infinity
+        for (id, box) in resolved.boxes where wanted.contains(id) && !resolved.parked.contains(id) {
+            guard let record = catalog.records[id], !record.offScreen,
+                box.width >= 2, box.height >= 2,
+                box.x >= screen.x - 1, box.y >= screen.y - 1,
+                box.x + box.width <= screen.x + screen.width + 1,
+                box.y + box.height <= screen.y + screen.height + 1
+            else { continue }
+            let actual = record.frame
+            guard abs(actual.x - box.x) <= 2, abs(actual.y - box.y) <= 2,
+                abs(actual.width - box.width) <= 2, abs(actual.height - box.height) <= 2
+            else { continue }
+            windows[id] = actual
+            minX = min(minX, actual.x)
+            minY = min(minY, actual.y)
+            maxX = max(maxX, actual.x + actual.width)
+            maxY = max(maxY, actual.y + actual.height)
+        }
+        guard windows.count >= 2, maxX > minX, maxY > minY else { return nil }
+        let rect = Box(
+            x: max(screen.x, minX.rounded(.down)),
+            y: max(screen.y, minY.rounded(.down)),
+            width: min(screen.x + screen.width, maxX.rounded(.up)) - max(screen.x, minX.rounded(.down)),
+            height: min(screen.y + screen.height, maxY.rounded(.up)) - max(screen.y, minY.rounded(.down))
+        )
+        guard rect.width >= 2, rect.height >= 2 else { return nil }
+        return PictureBatchCapture(captureRect: rect, windows: windows)
     }
 
     /// The pictures the transition extension already holds of `wanted`: what their cards start from.
@@ -624,16 +683,15 @@ extension Engine {
     func captureSlots() -> [WindowId: PictureSize] {
         var sizes: [WindowId: PictureSize] = [:]
         let presented = overviewOpenMonitorID
-        let sidebar = presented.flatMap { id -> OverviewModel.SidebarLayout? in
-            store.monitor(with: id).map { monitor in
-                OverviewModel.sidebarLayout(
-                    panelWidth: monitor.frame.width,
-                    panelHeight: monitor.frame.height,
-                    sidebarFraction: OverviewModel.defaultSidebarFraction,
-                    presented: id,
-                    monitors: store.monitors
-                )
-            }
+        let presentedMonitor = presented.flatMap { store.monitor(with: $0) }
+        let sidebar = presentedMonitor.map { monitor in
+            OverviewModel.sidebarLayout(
+                panelWidth: monitor.frame.width,
+                panelHeight: monitor.frame.height,
+                sidebarFraction: OverviewModel.defaultSidebarFraction,
+                presented: monitor.id,
+                monitors: store.monitors
+            )
         }
         for monitor in store.monitors {
             guard let snapshot = overviewWorkspaces(monitorID: monitor.id) else { continue }
@@ -644,6 +702,9 @@ extension Engine {
             let drawnScale = presenting
                 ? 1.0
                 : (sidebar?.slices.first { $0.monitor.id == monitor.id }?.scale ?? 1.0)
+            // Every card—including sidebar slices of other monitors—draws into the presented
+            // monitor's overlay panel, so its backing pixels follow the presented panel's scale.
+            let backingScale = presentedMonitor?.backingScale ?? monitor.backingScale
             let area = tilingArea(for: monitor)
             let contentBounds = snapshot.workspaces.map { workspace in
                 Box(x: 0, y: 0, width: workspace.contentWidth, height: area.height)
@@ -655,7 +716,7 @@ extension Engine {
                 0,
                 config.overviewMaximumScale
             )
-            let scale = plan.scale * drawnScale * monitor.backingScale
+            let scale = plan.scale * drawnScale * backingScale
             guard scale > 0 else { continue }
             for workspace in snapshot.workspaces {
                 for (id, box) in workspace.tiledBoxes {

@@ -30,20 +30,24 @@ enum OverviewAppearance {
     }
 
     /// Two-stage reveal gate: while within the initial sync window (`waitForAll == true`), wait
-    /// for every card so the overview appears populated all at once; once that soft window
-    /// elapses, fall back to the presented monitor's active workspace so a slow background card
-    /// cannot stall the reveal.
+    /// for every unseeded card so the overview appears populated all at once without stalling on
+    /// inactive workspaces that already have a valid seed snapshot; once that soft window elapses,
+    /// fall back to the presented monitor's active workspace so a slow background card cannot stall
+    /// the reveal.
     static func stagedRevealGateWanted(
         all wanted: Set<WindowId>,
         activeWorkspace: Set<WindowId>?,
         imageRefused: Set<WindowId> = [],
+        seededInactive: Set<WindowId> = [],
         waitForAll: Bool
     ) -> Set<WindowId> {
-        revealGateWanted(
+        let gate = revealGateWanted(
             all: wanted,
             activeWorkspace: waitForAll ? nil : activeWorkspace,
             imageRefused: imageRefused
         )
+        guard waitForAll, !seededInactive.isEmpty else { return gate }
+        return gate.subtracting(seededInactive)
     }
 
     /// Whether an overlay that asked for a switch may leave. It waits for the switch's cover;
@@ -115,6 +119,31 @@ enum OverviewAppearance {
     /// Nearest-neighbour only when one picture pixel is one backing pixel; anything else resamples.
     static func backdropInterpolation(scale: CGFloat, backingScale: CGFloat) -> CGInterpolationQuality {
         scale == 1 / max(backingScale, 1) ? .none : .high
+    }
+
+    /// Snaps a card rect's origin and size onto the panel's backing pixel grid so a 1:1 thumbnail
+    /// blits without subpixel shift and its border sits on the same pixel edge.
+    static func pixelAlignedRect(_ rect: CGRect, backingScale: CGFloat) -> CGRect {
+        let scale = max(backingScale, 1)
+        let x = (rect.origin.x * scale).rounded() / scale
+        let y = (rect.origin.y * scale).rounded() / scale
+        let width = max((rect.size.width * scale).rounded(), 1) / scale
+        let height = max((rect.size.height * scale).rounded(), 1) / scale
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Nearest-neighbour when the thumbnail matches the card's backing pixels 1:1; high quality
+    /// whenever the draw has to resample (e.g. during a drag or before a stream resize lands).
+    static func cardInterpolation(
+        imageWidth: Int,
+        imageHeight: Int,
+        rect: CGRect,
+        backingScale: CGFloat
+    ) -> CGInterpolationQuality {
+        let scale = max(backingScale, 1)
+        let pixelW = Int((rect.width * scale).rounded())
+        let pixelH = Int((rect.height * scale).rounded())
+        return (imageWidth == pixelW && imageHeight == pixelH) ? .none : .high
     }
 
     /// The backdrop of one picture, size, scale and opacity, composed once into a bitmap of the

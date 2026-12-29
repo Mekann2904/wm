@@ -237,17 +237,22 @@ final class OverlayView: NSView {
             context.strokePath()
         }
 
+        let backingScale = max(window?.backingScaleFactor ?? 1, 1)
         if let selection = coordinator.selection, dragWindowID == nil,
             let placement = coordinator.overviewPlacement(for: selection)
         {
             let frame = placement.frame
+            let rect = OverviewAppearance.pixelAlignedRect(
+                CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
+                backingScale: backingScale
+            )
             BorderDrawing.drawBorder(
                 coordinator.config.border,
                 active: true,
                 radius: coordinator.source.cornerRadius(for: selection),
                 scale: placement.scale,
                 in: context,
-                rect: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+                rect: rect
             )
         }
         if let dragWindowID, let dragPoint = dragGesture.currentPoint,
@@ -255,11 +260,14 @@ final class OverlayView: NSView {
         {
             let placement = coordinator.overviewPlacement(for: dragWindowID)
             let size = placement?.frame ?? Box(width: 120, height: 80)
-            let ghostRect = CGRect(
-                x: dragPoint.x - size.width / 2,
-                y: dragPoint.y - size.height / 2,
-                width: size.width,
-                height: size.height
+            let ghostRect = OverviewAppearance.pixelAlignedRect(
+                CGRect(
+                    x: dragPoint.x - size.width / 2,
+                    y: dragPoint.y - size.height / 2,
+                    width: size.width,
+                    height: size.height
+                ),
+                backingScale: backingScale
             )
             let dragged = coordinator.source.capture(of: dragWindowID)
             // One ask, one lock: withImage answers nil for a card that holds no picture. (Dec 18)
@@ -269,7 +277,12 @@ final class OverlayView: NSView {
                 context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
                 context.scaleBy(x: 1, y: -1)
                 context.setAlpha(0.7)
-                context.interpolationQuality = .high
+                context.interpolationQuality = OverviewAppearance.cardInterpolation(
+                    imageWidth: image.width,
+                    imageHeight: image.height,
+                    rect: ghostRect,
+                    backingScale: backingScale
+                )
                 context.draw(
                     image,
                     in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
@@ -394,23 +407,29 @@ final class OverlayView: NSView {
 
         func drawBox(_ logical: Box, id: WindowId, transform: ContentTransform) {
             let mappedWidth = logical.width * transform.scale
-            let rect = CGRect(
-                x: transform.left + logical.x * transform.scale,
-                y: transform.top + logical.y * transform.scale,
-                width: mappedWidth,
-                height: logical.height * transform.scale
+            let rect = OverviewAppearance.pixelAlignedRect(
+                CGRect(
+                    x: transform.left + logical.x * transform.scale,
+                    y: transform.top + logical.y * transform.scale,
+                    width: mappedWidth,
+                    height: logical.height * transform.scale
+                ),
+                backingScale: backingScale
             )
 
             let capture = coordinator.source.capture(of: id)
             // One ask, one lock per card: withImage answers nil for a card that holds no picture. (Dec 18)
             if capture?.withImage({ image -> Void in
-                let pixelW = Int((rect.width * backingScale).rounded())
-                let pixelH = Int((rect.height * backingScale).rounded())
                 context.saveGState()
                 context.clip(to: rect)
                 context.translateBy(x: rect.minX, y: rect.maxY)
                 context.scaleBy(x: 1, y: -1)
-                context.interpolationQuality = (image.width == pixelW && image.height == pixelH) ? .none : .high
+                context.interpolationQuality = OverviewAppearance.cardInterpolation(
+                    imageWidth: image.width,
+                    imageHeight: image.height,
+                    rect: rect,
+                    backingScale: backingScale
+                )
                 context.draw(
                     image,
                     in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)

@@ -356,10 +356,14 @@ package final class DarwinPictures: PicturePort {
     private let streamActivity = DispatchGroup()
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
+    /// Bounded LRU cache of already-downscaled slot-sized thumbnails kept across close/reopen so
+    /// inactive workspace cards are seeded immediately on reopen without waiting for a fresh capture.
+    private var retainedThumbnails: [WindowId: (slot: PictureSize, image: CGImage, touchedAt: CFAbsoluteTime)] = [:]
+    private static let maxRetainedThumbnails = 32
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInteractive)
-    /// The first images go eight at a time: `.nominalResolution` cuts each raw capture 4x
-    /// compared to Retina, so eight workers finish a 15–25 window open in 2–3 batches while
-    /// keeping transient peak memory bounded.
+    /// First images run up to eight at a time: small cards (<= 0.5x nominal) and exact 1x matches
+    /// capture at `.nominalResolution` (4x fewer pixels), while intermediate/large cards use
+    /// `.bestResolution` to avoid double-resampling blur while keeping peak memory bounded.
     package static let firstImageConcurrency = 8
 
     private let imageQueue: OperationQueue = {
@@ -587,6 +591,7 @@ package final class DarwinPictures: PicturePort {
         pendingStreamSync = nil
         deferredStreamSync?.cancel()
         deferredStreamSync = nil
+        seedFromRetainedThumbnails(excluding: Set(seeds.keys))
         seedFromSnapshots(seeds)
         requestFirstImages()
         enumerationSatisfied = false
@@ -626,7 +631,37 @@ package final class DarwinPictures: PicturePort {
         pendingFirstImages.removeAll()
         pendingStreamSync = nil
         imageQueue.cancelAllOperations()
+        retainCurrentThumbnails()
         stopAllStreams()
+    }
+
+    private func retainCurrentThumbnails() {
+        let now = CFAbsoluteTimeGetCurrent()
+        for (id, capture) in captures {
+            guard let image = capture.image() else { continue }
+            let slot = PictureSize(width: image.width, height: image.height)
+            retainedThumbnails[id] = (slot: slot, image: image, touchedAt: now)
+        }
+        if retainedThumbnails.count > Self.maxRetainedThumbnails {
+            let overflow = retainedThumbnails.count - Self.maxRetainedThumbnails
+            let oldest = retainedThumbnails.sorted { $0.value.touchedAt < $1.value.touchedAt }.prefix(overflow)
+            for (id, _) in oldest { retainedThumbnails[id] = nil }
+        }
+    }
+
+    private func seedFromRetainedThumbnails(excluding explicitSeeds: Set<WindowId>) {
+        guard !retainedThumbnails.isEmpty else { return }
+        var readySeeds: [(WindowId, CGImage)] = []
+        for id in wanted where !explicitSeeds.contains(id) && captures[id] == nil {
+            guard let cached = retainedThumbnails[id] else { continue }
+            // Reuse any retained thumbnail as an immediate seed even if the card slot size
+            // shifted since the last open: the overview reveals immediately while fresh
+            // slot-sized captures/streams replace the seed in the background.
+            readySeeds.append((id, cached.image))
+        }
+        if !readySeeds.isEmpty {
+            installSeededSnapshots(readySeeds)
+        }
     }
 
     /// The seeds are fitted to their cards in parallel off the main thread and installed on the
@@ -697,15 +732,72 @@ package final class DarwinPictures: PicturePort {
     }
 
     /// ScreenCaptureKit starts the streams one after another, so the card that waits for one shows
-    /// nothing until then. Ask for every card's image before the first stream of this open. A card
-    /// whose image is refused leaves the reveal gate; its stream can still fill it after the reveal.
+    /// nothing until then. Ask for every card's image before the first stream of this open. When the
+    /// presented monitor's active workspace has non-overlapping visible tiled windows, capture them
+    /// in a single WindowServer IPC and crop zero-copy per card.
     package func requestFirstImages() {
         let open = openedAt
         let generation = openGeneration
         let slots = slotSizes
         let natives = nativeSizes
         let priorityIDs = Set(demand?.order ?? [])
-        for id in orderedWantedIDs {
+        var batchTargets: [(id: WindowId, frame: Box, slot: PictureSize, native: PictureSize?)] = []
+        var batchCaptureRect: Box?
+        var batchIDs: Set<WindowId> = []
+        let canUseBatch: Bool = {
+            #if DEBUG
+            if imageTaker != nil { return false }
+            #endif
+            return Self.windowImageFunction != nil
+        }()
+        if canUseBatch, let batch = demand?.batchCapture, batch.windows.count >= 2 {
+            var candidates: [(id: WindowId, frame: Box, slot: PictureSize, native: PictureSize?)] = []
+            for id in orderedWantedIDs {
+                guard let frame = batch.windows[id], !requestedImages.contains(id) else { continue }
+                let size = Self.imageRequestSize(slot: slots[id])
+                candidates.append((id: id, frame: frame, slot: size, native: natives[id]))
+            }
+            if candidates.count >= 2 {
+                batchTargets = candidates
+                batchCaptureRect = batch.captureRect
+                batchIDs = Set(candidates.map(\.id))
+            }
+        }
+
+        if let captureRect = batchCaptureRect, !batchTargets.isEmpty {
+            for target in batchTargets {
+                if captures[target.id] == nil {
+                    captures[target.id] = WindowCapture(
+                        windowID: target.id,
+                        pixelWidth: target.slot.width,
+                        pixelHeight: target.slot.height,
+                        streamWidth: target.slot.width,
+                        streamHeight: target.slot.height
+                    )
+                }
+                requestedImages.insert(target.id)
+            }
+            let targets = batchTargets
+            let op = BlockOperation()
+            op.queuePriority = .veryHigh
+            op.addExecutionBlock { [weak self, weak op] in
+                guard let op, !op.isCancelled, let self else { return }
+                let results = self.batchWindowImages(
+                    captureRect: captureRect,
+                    targets: targets,
+                    isCancelled: { op.isCancelled }
+                )
+                guard !op.isCancelled else { return }
+                DispatchQueue.main.async {
+                    for (id, image) in results {
+                        self.firstImageLanded(id, image: image, open: open, generation: generation)
+                    }
+                }
+            }
+            imageQueue.addOperation(op)
+        }
+
+        for id in orderedWantedIDs where !batchIDs.contains(id) {
             let size = Self.imageRequestSize(slot: slots[id])
             let native = natives[id]
             if captures[id] == nil {
@@ -806,11 +898,17 @@ package final class DarwinPictures: PicturePort {
             && !image.bitmapInfo.contains(.floatComponents) && image.colorSpace == thumbnailColorSpace
     }
 
-    package static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
+    package static func downscale(
+        _ image: CGImage, toWidth width: Int, height: Int, forceCopy: Bool = false
+    ) -> CGImage {
         guard width > 0, height > 0 else { return image }
         // A picture the size of its slot in another layout is redrawn too (Dec 18): passed through,
         // it made CoreGraphics keep a converted copy of it for every card that drew it.
-        if image.width == width, image.height == height, isInThumbnailFormat(image) { return image }
+        // Cropped sub-images from a display capture pass `forceCopy: true` so the returned image
+        // never retains the full-display CGDataProvider (~23 MiB on Retina).
+        if !forceCopy, image.width == width, image.height == height, isInThumbnailFormat(image) {
+            return image
+        }
         guard
             let bitmap = CGContext(
                 data: nil,
@@ -823,9 +921,29 @@ package final class DarwinPictures: PicturePort {
             )
         else { return image }
         bitmap.setBlendMode(.copy)
-        bitmap.interpolationQuality = .medium
+        bitmap.interpolationQuality = (image.width == width && image.height == height) ? .none : .high
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return bitmap.makeImage() ?? image
+    }
+
+    /// Chooses whether a first-frame `CGWindowListCreateImage` snapshot can safely use
+    /// `.nominalResolution` (1x) without introducing a second fractional resample: exact 1x matches
+    /// need only a format copy, and cards at or below half of nominal (4+ workspaces or sidebar
+    /// previews) pre-decimate cleanly at 2:1 while transferring 4x fewer pixels. Intermediate and
+    /// larger cards use `.bestResolution` so the card is downsampled once at high quality.
+    package static func captureResolutionOption(
+        slotWidth: Int,
+        slotHeight: Int,
+        native: PictureSize?
+    ) -> CGWindowImageOption {
+        guard let native, native.width > 0, native.height > 0,
+            slotWidth > 0, slotHeight > 0
+        else {
+            return .bestResolution
+        }
+        let exactNominal = slotWidth == native.width && slotHeight == native.height
+        let halfNominalOrSmaller = slotWidth <= native.width / 2 && slotHeight <= native.height / 2
+        return (exactNominal || halfNominalOrSmaller) ? .nominalResolution : .bestResolution
     }
 
     /// `CGWindowListCreateImage` is obsoleted in the SDK, so it is resolved by name at run time. A
@@ -855,6 +973,163 @@ package final class DarwinPictures: PicturePort {
     package var imageTaker: ((WindowId, Int, Int) -> CGImage?)?
     #endif
 
+    package static func cropRect(
+        windowFrame: Box,
+        captureRect: Box,
+        imageWidth: Int,
+        imageHeight: Int
+    ) -> CGRect? {
+        guard captureRect.width > 0, captureRect.height > 0, imageWidth > 0, imageHeight > 0 else { return nil }
+        let scaleX = Double(imageWidth) / captureRect.width
+        let scaleY = Double(imageHeight) / captureRect.height
+        let rect = CGRect(
+            x: (windowFrame.x - captureRect.x) * scaleX,
+            y: (windowFrame.y - captureRect.y) * scaleY,
+            width: windowFrame.width * scaleX,
+            height: windowFrame.height * scaleY
+        ).integral
+        let bounds = CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
+        let clipped = rect.intersection(bounds)
+        guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return nil }
+        return clipped
+    }
+
+    /// Returns target window IDs that have a non-batch window positioned in front of them in
+    /// WindowServer's front-to-back order with overlapping bounds (such as a floating window,
+    /// Notification Center banner, or unmanaged popup). Occluded cards fall back to per-window
+    /// capture so foreign windows never bleed into a cropped overview card.
+    package static func occludedBatchWindowIDs(
+        targets: [(id: WindowId, frame: Box)],
+        onScreenWindows: [CGWindowSnapshot],
+        ownPID: pid_t
+    ) -> Set<WindowId> {
+        guard !targets.isEmpty else { return [] }
+        var remaining: [WindowId: Box] = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.frame) })
+        var occluded: Set<WindowId> = []
+        for window in onScreenWindows {
+            if remaining.isEmpty { break }
+            if window.layer < 0 || window.pid == ownPID { continue }
+            if remaining.removeValue(forKey: window.id) != nil { continue }
+            guard let bounds = window.bounds, bounds.width >= 1, bounds.height >= 1 else { continue }
+            for (targetID, targetFrame) in remaining where bounds.overlaps(targetFrame) {
+                occluded.insert(targetID)
+            }
+            for id in occluded { remaining.removeValue(forKey: id) }
+        }
+        return occluded
+    }
+
+    private func batchWindowImages(
+        captureRect: Box,
+        targets: [(id: WindowId, frame: Box, slot: PictureSize, native: PictureSize?)],
+        isCancelled: () -> Bool = { false }
+    ) -> [(WindowId, CGImage?)] {
+        guard !isCancelled() else { return [] }
+        guard let windowImageFunction = Self.windowImageFunction else {
+            return targets.map { ($0.id, nil) }
+        }
+        let occludedIDs: Set<WindowId>
+        if let onScreen = AXKernel.cachedOnScreenWindowList(caller: "batchWindowImages") {
+            occludedIDs = Self.occludedBatchWindowIDs(
+                targets: targets.map { ($0.id, $0.frame) },
+                onScreenWindows: onScreen,
+                ownPID: getpid()
+            )
+        } else {
+            occludedIDs = Set(targets.map(\.id))
+        }
+        guard !isCancelled() else { return [] }
+
+        let unoccluded = targets.filter { !occludedIDs.contains($0.id) }
+        let captured: CGImage?
+        if unoccluded.count >= 2 {
+            let allNominal = unoccluded.allSatisfy { target in
+                Self.captureResolutionOption(
+                    slotWidth: target.slot.width,
+                    slotHeight: target.slot.height,
+                    native: target.native
+                ) == .nominalResolution
+            }
+            let resolutionOption: CGWindowImageOption = allNominal ? .nominalResolution : .bestResolution
+            let cgRect = CGRect(
+                x: captureRect.x, y: captureRect.y, width: captureRect.width, height: captureRect.height
+            )
+            captured = autoreleasepool {
+                Trace.Metrics.record(.wsDisplayCapture)
+                return windowImageFunction(
+                    cgRect,
+                    CGWindowListOption.optionOnScreenOnly.rawValue,
+                    kCGNullWindowID,
+                    CGWindowImageOption.boundsIgnoreFraming.rawValue | resolutionOption.rawValue
+                )?.takeRetainedValue()
+            }
+        } else {
+            captured = nil
+        }
+        guard !isCancelled() else { return [] }
+
+        guard let captured else {
+            var results: [(WindowId, CGImage?)] = []
+            results.reserveCapacity(targets.count)
+            for target in targets {
+                if isCancelled() { return [] }
+                results.append((
+                    target.id,
+                    self.windowImage(
+                        for: target.id, width: target.slot.width, height: target.slot.height, native: target.native
+                    )
+                ))
+            }
+            return results
+        }
+        let count = targets.count
+        let storage = UnsafeMutablePointer<(WindowId, CGImage?)?>.allocate(capacity: count)
+        storage.initialize(repeating: nil, count: count)
+        defer {
+            storage.deinitialize(count: count)
+            storage.deallocate()
+        }
+        DispatchQueue.concurrentPerform(iterations: count) { index in
+            if isCancelled() { return }
+            autoreleasepool {
+                let target = targets[index]
+                if !occludedIDs.contains(target.id),
+                    let rect = Self.cropRect(
+                        windowFrame: target.frame,
+                        captureRect: captureRect,
+                        imageWidth: captured.width,
+                        imageHeight: captured.height
+                    ),
+                    let cropped = captured.cropping(to: rect)
+                {
+                    if isCancelled() { return }
+                    storage[index] = (
+                        target.id,
+                        Self.downscale(
+                            cropped, toWidth: target.slot.width, height: target.slot.height,
+                            forceCopy: true
+                        )
+                    )
+                } else {
+                    if isCancelled() { return }
+                    storage[index] = (
+                        target.id,
+                        self.windowImage(
+                            for: target.id, width: target.slot.width, height: target.slot.height, native: target.native
+                        )
+                    )
+                }
+            }
+        }
+        if isCancelled() { return [] }
+        var results: [(WindowId, CGImage?)] = []
+        results.reserveCapacity(count)
+        for index in 0..<count {
+            if let entry = storage[index] { results.append(entry) }
+        }
+        return results
+    }
+
     private func windowImage(
         for id: WindowId, width: Int, height: Int, native: PictureSize? = nil
     ) -> CGImage? {
@@ -862,17 +1137,13 @@ package final class DarwinPictures: PicturePort {
         if let imageTaker { return imageTaker(id, width, height) }
         #endif
         guard let windowImageFunction = Self.windowImageFunction else { return nil }
-        let resolutionOption: CGWindowImageOption
-        if let native, native.width > 0, native.height > 0,
-            width <= native.width, height <= native.height
-        {
-            // When the card's pixel box fits within 1x nominal points, capturing at nominal
-            // transfers and downscales 4x fewer pixels with no quality loss.
-            resolutionOption = .nominalResolution
-        } else {
-            resolutionOption = .bestResolution
-        }
+        let resolutionOption = Self.captureResolutionOption(
+            slotWidth: width,
+            slotHeight: height,
+            native: native
+        )
         return autoreleasepool {
+            Trace.Metrics.record(.wsWindowImage)
             guard
                 let raw = windowImageFunction(
                     .null,
@@ -911,6 +1182,7 @@ package final class DarwinPictures: PicturePort {
 
     package func drain(_ completed: @escaping (Bool) -> Void) {
         if isOpen { close() }
+        retainedThumbnails.removeAll()
         let timeout = DispatchWorkItem { completed(false) }
         streamActivity.notify(queue: .main) {
             guard !timeout.isCancelled else { return }

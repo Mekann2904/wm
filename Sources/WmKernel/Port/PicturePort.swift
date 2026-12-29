@@ -27,6 +27,19 @@ package struct PictureCard: Equatable {
     }
 }
 
+/// A non-overlapping set of visible on-screen windows on the presented monitor that can be
+/// captured in a single `CGWindowListCreateImage` IPC and cropped zero-copy per window instead
+/// of issuing N separate window-capture IPCs.
+package struct PictureBatchCapture: Equatable {
+    package var captureRect: Box
+    package var windows: [WindowId: Box]
+
+    package init(captureRect: Box, windows: [WindowId: Box]) {
+        self.captureRect = captureRect
+        self.windows = windows
+    }
+}
+
 /// What the kernel wants of the pictures, said in one value: every window it wants a picture of,
 /// with the two sizes it decided for it; the order the cards start in; how often a stream delivers
 /// a frame; and whether the overview opens or closes. A want without a stage changes what is open
@@ -40,15 +53,19 @@ package struct PictureWant {
     package var order: [WindowId]
     package var frameIntervalMs: Double
     package var stage: PictureStage?
+    /// Optional single-IPC batch capture region for non-overlapping visible tiled windows on the
+    /// presented monitor during an open.
+    package var batchCapture: PictureBatchCapture?
 
     package init(
         cards: [WindowId: PictureCard], order: [WindowId], frameIntervalMs: Double,
-        stage: PictureStage? = nil
+        stage: PictureStage? = nil, batchCapture: PictureBatchCapture? = nil
     ) {
         self.cards = cards
         self.order = order
         self.frameIntervalMs = frameIntervalMs
         self.stage = stage
+        self.batchCapture = batchCapture
     }
 }
 

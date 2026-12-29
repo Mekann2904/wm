@@ -251,16 +251,19 @@ extension ActiveBorderController {
         evidenceChanged: Bool,
         since last: CFAbsoluteTime?,
         now: CFAbsoluteTime,
-        busy: Bool
+        busy: Bool,
+        paused: Bool = false
     ) -> Bool {
         if busy { return false }
         guard let last else { return true }
         if now - last < stackingMinInterval { return false }
-        return evidenceChanged || now - last >= stackingRefreshInterval
+        let refreshInterval = paused ? pausedStackingRefreshInterval : stackingRefreshInterval
+        return evidenceChanged || now - last >= refreshInterval
     }
 
     static let stackingMinInterval: CFAbsoluteTime = 0.1
     static let stackingRefreshInterval: CFAbsoluteTime = 1
+    static let pausedStackingRefreshInterval: CFAbsoluteTime = 30
 
     static let minimumVisibleEdge: Double = 24
 

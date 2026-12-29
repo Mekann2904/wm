@@ -23,6 +23,9 @@ final class ActiveBorderController {
     private var clip: ActiveBorderController.Clip?
     private var stackingQueriedAt: CFAbsoluteTime?
     private var stackingEvidence: ActiveBorderController.StackingEvidence?
+    private var lastQueriedAt: CFAbsoluteTime = 0
+    private var lastQueriedEvidence: ActiveBorderController.StackingEvidence?
+    private static let minDragQueryInterval: CFTimeInterval = 0.016
     private var lastChangeAt: CFAbsoluteTime = 0
     private var stableTicks = 0
     // The stage trace follows a drag or a change and never the display refresh:
@@ -87,6 +90,7 @@ final class ActiveBorderController {
         shownID = nil
         shownRect = .zero
         drawn = nil
+        lastQueriedEvidence = nil
         frameEvidenceAt.removeAll()
         hoverMemo = nil
     }
@@ -210,7 +214,8 @@ final class ActiveBorderController {
                 evidenceChanged: false,
                 since: stackingQueriedAt,
                 now: CFAbsoluteTimeGetCurrent(),
-                busy: snapshot.writesInFlight || snapshot.slideInFlight
+                busy: snapshot.writesInFlight || snapshot.slideInFlight,
+                paused: true
             )
             guard changed || stackingDue else { return }
             if changed {
@@ -272,7 +277,8 @@ final class ActiveBorderController {
             evidenceChanged: evidence != stackingEvidence,
             since: stackingQueriedAt,
             now: now,
-            busy: snapshot.writesInFlight || snapshot.slideInFlight
+            busy: snapshot.writesInFlight || snapshot.slideInFlight,
+            paused: ticker.isPaused
         )
         let observedChange = now - lastChangeAt < ActiveBorderController.changeHold
         let inputChange = snapshot.lastInputActivityAt.map {
@@ -306,12 +312,30 @@ final class ActiveBorderController {
             return
         }
 
+        // Throttle high-rate drag CG queries to ~60 Hz so 120 Hz ProMotion displays do not double
+        // WindowServer polling during drags/resizes.
+        if snapshot.dragActive, !targetChanged, now - lastQueriedAt < Self.minDragQueryInterval {
+            return
+        }
+        // Outside drags, slides, writes, and stacking refreshes, skip repeated AX frame queries
+        // during the post-input/change hold window once the current evidence state has been read.
+        // Periodic rest-stride ticks (`!fast`) still run so silent external moves are caught.
+        if fast, !snapshot.dragActive, !targetChanged, !stackingDue, !freshEvidence,
+            !snapshot.writesInFlight, !snapshot.slideInFlight,
+            shownID == target, lastQueriedEvidence == evidence
+        {
+            return
+        }
+
         queryInFlight = true
+        lastQueriedAt = now
+        lastQueriedEvidence = evidence
         if stackingDue {
             stackingQueriedAt = now
             stackingEvidence = evidence
         }
         let source = snapshot.dragActive ? "cg" : "ax"
+        Trace.recordRingQuery()
         trace("ring query target=\(target) source=\(source)")
         let observations = self.observations
         Self.queryQueue.async { [weak self, target, observations] in
@@ -642,7 +666,8 @@ final class ActiveBorderTicker {
         link = nil
         timer?.invalidate()
         timer = nil
-        let fallback = Timer(timeInterval: 1, repeats: true) { [target] _ in target.fire() }
+        let fallback = Timer(timeInterval: 5.0, repeats: true) { [target] _ in target.fire() }
+        fallback.tolerance = 1.0
         RunLoop.main.add(fallback, forMode: .common)
         self.fallback = fallback
         isPaused = true

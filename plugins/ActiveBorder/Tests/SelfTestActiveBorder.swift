@@ -331,6 +331,18 @@ private func stackingDueRules(_ test: inout SelfTest) {
         ),
         "half a second without a change asks for nothing"
     )
+    test.check(
+        !ActiveBorderController.stackingQueryDue(
+            evidenceChanged: false, since: 100, now: 110, busy: false, paused: true
+        ),
+        "a paused idle border skips stacking refresh at 10 s when evidence has not changed"
+    )
+    test.check(
+        ActiveBorderController.stackingQueryDue(
+            evidenceChanged: false, since: 100, now: 130, busy: false, paused: true
+        ),
+        "a paused idle border refreshes stacking once its 30 s cadence elapses"
+    )
 }
 
 private func maskChainRules(_ test: inout SelfTest) {

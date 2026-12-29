@@ -27,7 +27,7 @@ package enum CoreCommand: String, CaseIterable {
     package var usage: String {
         switch self {
         case .status: return "status"
-        case .focus: return "focus <left|right|up|down|window-id>"
+        case .focus: return "focus <left|right|up|down|game|window-id>"
         case .close: return "close"
         case .workspace: return "workspace <next|prev|N> [--monitor DISPLAY_ID]"
         case .move: return "move <left|right|up|down>"

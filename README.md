@@ -43,6 +43,7 @@ Apply the configuration. In **System Settings → Privacy & Security → Accessi
 | Pan left or right | `wm pan -1`, `wm pan +1` | Eisu + A or F |
 | Show three columns | `wm columns 3` | Eisu + 3 |
 | Switch workspaces | `wm workspace prev`, `wm workspace next` | Eisu + S or D |
+| Switch between a Windows Steam game and the previous app | `wm focus game` | Eisu + G |
 | Maximize a window | `wm fullscreen` | Option + F |
 | Open the overview | `wm overview toggle` | Eisu + Tab |
 

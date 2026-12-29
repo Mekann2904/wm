@@ -67,12 +67,13 @@ func holdLayer(_ test: inout SelfTest) {
         (19, Ipc.Request(command: "columns", args: ["2"]), "2 shows two columns"),
         (20, Ipc.Request(command: "columns", args: ["3"]), "3 shows three columns"),
         (21, Ipc.Request(command: "columns", args: ["4"]), "4 shows four columns"),
+        (5, Ipc.Request(command: "focus", args: ["game"]), "G switches between the game and the last app"),
         (48, Ipc.Request(command: "overview", args: ["toggle"]), "Tab toggles the overview"),
     ] {
         test.check(spec.request(UInt16(keyCode)) == request, "eisu: \(label)")
     }
     test.check(
-        spec.request(5) == nil,
+        spec.request(4) == nil,
         "eisu: keys outside the chord table pass through to the app"
     )
     test.check(

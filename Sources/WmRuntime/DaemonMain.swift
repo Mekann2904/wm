@@ -71,6 +71,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
     private var shuttingDown = false
     /// Whether the engine started and the plugins did: a launch that failed before then shuts
     /// down without the restore, the save and the stops.
+    private let gameFocus = GameFocus()
     private var engineStarted = false
     private var pluginsStarted = false
 
@@ -304,9 +305,17 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
             return .success(engine.statusJSON(configIssues: configIssues))
 
         case .focus:
-            guard let first = args.first else { return .failure("focus requires a direction or window id") }
-            guard args.count == 1 else { return .failure("focus: expected <left|right|up|down|window-id>") }
+            guard let first = args.first else { return .failure("focus requires a direction, game or window id") }
+            guard args.count == 1 else { return .failure("focus: expected <left|right|up|down|game|window-id>") }
             switch first {
+            case "game":
+                guard !engine.platform.sessionIsBlind else { return .failure("focus game: session unavailable") }
+                let previous = engine.focusedWindowID.flatMap { engine.catalog.records[$0] }
+                return gameFocus.toggle(previous: previous) { id, pid in
+                    guard let record = engine.catalog.records[id], record.pid == pid,
+                        engine.canPublish(record) else { return nil }
+                    return answer(engine.focusWindow(id), request.command)
+                }
             case "left":
                 return answer(engine.focus(direction: .left), request.command)
             case "right":

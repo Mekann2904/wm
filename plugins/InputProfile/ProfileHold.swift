@@ -11,6 +11,7 @@ enum ProfileHold {
     static let workspaceKeys: [UInt16: String] = [1: "prev", 2: "next"]
     static let columnKeys: [UInt16: String] = [19: "2", 20: "3", 21: "4"]
     static let overviewKey: UInt16 = 48
+    static let gameKey: UInt16 = 5
 
     static func request(_ keyCode: UInt16) -> Ipc.Request? {
         if let direction = moveKeys[keyCode] {
@@ -24,6 +25,9 @@ enum ProfileHold {
         }
         if let columns = columnKeys[keyCode] {
             return Ipc.Request(command: "columns", args: [columns])
+        }
+        if keyCode == gameKey {
+            return Ipc.Request(command: "focus", args: ["game"])
         }
         if keyCode == overviewKey {
             return Ipc.Request(command: "overview", args: ["toggle"])

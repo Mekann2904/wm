@@ -10,6 +10,7 @@ Run `wm usage` to see what your build supports. Prefix each command below with `
 |---|---|
 | `status` | Connection, permissions, configuration issues, frame writes |
 | `focus <left\|right\|up\|down\|window-id>` | Move the focus |
+| `focus game` | Switch to a running Wine game under `steamapps/common`, or to the visible Windows Steam client. Repeat to return to the previous app. |
 | `move <left\|right\|up\|down>` | Move the window |
 | `workspace <next\|prev\|N> [--monitor DISPLAY_ID]` | Switch the workspace |
 | `move-node-to-workspace <N\|next\|prev> [--follow]` | Move the window to another workspace |
@@ -24,6 +25,8 @@ Each display has its own workspaces. Turning the grid off saves the column order
 ## Keyboard shortcuts
 
 Hold Eisu (英数) to use the [default controls](../README.md#everyday-controls). Eisu + Q, W, E, or R moves a window left, up, down, or right. Option + Z toggles Zen mode.
+
+Press Eisu + G to switch to a Windows Steam game and again to return to the previous app. On other keyboards, add `"ctrl+opt+g" = "focus game"` under `[binds]`. The shortcut changes app focus without resizing the game. Wine exposes the Steam library's position but not its size through Accessibility. With the Steam bridge's `~/.config/mac-steam-bridge/resize-window` helper installed, wm can resize the library down to 1010 × 600. Without the helper, wm moves the library at its current size.
 
 To pan without Eisu and restore the app’s Command + Q shortcut, add these bindings:
 

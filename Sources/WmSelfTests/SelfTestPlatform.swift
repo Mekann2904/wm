@@ -79,6 +79,17 @@ extension SelfTest {
         check(WineProcess.identify("/Steam/steamapps/common/Example/Steam.exe") == .game,
               "a game installation cannot opt into tiling by using a Steam executable name")
         check(WineProcess.identify("notsteam.exe") == .other, "unrelated Wine applications remain excluded")
+        func window(_ pid: pid_t, layer: Int = 0, visible: Bool = true) -> CGWindowSnapshot {
+            CGWindowSnapshot(id: WindowId(pid), pid: pid, layer: layer, ownerName: "wine", bounds: nil, onScreen: visible)
+        }
+        let owners: [pid_t: WineProcess] = [1: .other, 2: .steam, 3: .game]
+        let client = [window(1), window(2), window(3, layer: 8)]
+        check(GameFocus.target(in: client, owner: { owners[$0] })?.id == 2,
+              "game focus falls back to the visible Steam client, not an overlay")
+        check(GameFocus.target(in: client + [window(3, visible: false)], owner: { owners[$0] })?.id == 3,
+              "a game on another desktop takes priority over the Steam client")
+        check(GameFocus.target(in: [window(1), window(2, visible: false)], owner: { owners[$0] }) == nil,
+              "hidden Steam helpers and unrelated apps are not focus targets")
         check(WindowClassification.isWineExecutableName("wine"), "wine loader is identified")
         check(WindowClassification.isWineExecutableName("wine64"), "wine64 loader is excluded")
         check(WindowClassification.isWineExecutableName("wine.real"), "wine.real loader is excluded")

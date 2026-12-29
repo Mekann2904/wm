@@ -13,10 +13,13 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: a.frame.x + 500, y: 400) }
         let record = Self.isolatedRecord(972, on: a, space: 5)
+        let neighbor = Self.isolatedRecord(973, on: a, space: 5)
         record.offScreen = false
+        neighbor.offScreen = false
         engine.catalog.register(record)
+        engine.catalog.register(neighbor)
         engine.store.activeWorkspace(for: a.id)!.state =
-            WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
+            WorkspaceState(columns: [[record.windowID], [neighbor.windowID]], focused: record.windowID)
         engine.focusedWindowID = record.windowID
         engine.suspendedDisplays = [a.id]
 
@@ -25,6 +28,7 @@ extension SelfTest {
             Ipc.Request(command: "pan", args: ["+1"]),
             Ipc.Request(command: "columns", args: ["3", "--monitor", "931"]),
             Ipc.Request(command: "focus", args: ["972"]),
+            Ipc.Request(command: "move", args: ["right"]),
             Ipc.Request(command: "move-node-to-workspace", args: ["2"]),
         ]
         for request in commands {
@@ -33,6 +37,10 @@ extension SelfTest {
             check(!response.ok, "\(label) addressed to a suspended display answers failure")
             check(response.error?.contains("931") == true, "\(label) names the suspended display")
         }
+        check(
+            engine.store.activeWorkspace(for: a.id)?.state.columns == [[record.windowID], [neighbor.windowID]],
+            "move addressed to a suspended display leaves its column order unchanged"
+        )
 
         let live = delegate.perform(Ipc.Request(command: "workspace", args: ["2", "--monitor", "932"]))
         check(live.ok && engine.store.activeWorkspace(for: b.id)?.id == 2,
@@ -70,5 +78,18 @@ extension SelfTest {
         )
         let live = delegate.perform(Ipc.Request(command: "workspace", args: ["2", "--monitor", "931"]))
         check(live.ok, "a command addressed to a connected display still succeeds")
+
+        let extraArgRequests = [
+            Ipc.Request(command: "focus", args: ["left", "junk"]),
+            Ipc.Request(command: "move", args: ["right", "junk"]),
+            Ipc.Request(command: "move-node-to-workspace", args: ["2", "junk"]),
+            Ipc.Request(command: "move-node-to-workspace", args: ["2", "--follow", "junk"]),
+            Ipc.Request(command: "pan", args: ["+1", "junk"]),
+            Ipc.Request(command: "columns", args: ["3", "junk"]),
+        ]
+        for request in extraArgRequests {
+            let response = delegate.perform(request)
+            check(!response.ok, "\(request.command) \(request.args.joined(separator: " ")) rejects unexpected extra arguments")
+        }
     }
 }

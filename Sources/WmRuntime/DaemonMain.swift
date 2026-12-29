@@ -305,6 +305,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         case .focus:
             guard let first = args.first else { return .failure("focus requires a direction or window id") }
+            guard args.count == 1 else { return .failure("focus: expected <left|right|up|down|window-id>") }
             switch first {
             case "left":
                 return answer(engine.focus(direction: .left), request.command)
@@ -352,25 +353,28 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         case .move:
             guard let first = args.first else { return .failure("move requires a direction") }
+            guard args.count == 1 else { return .failure("move: expected <left|right|up|down>") }
             switch first {
             case "left":
-                engine.moveWindow(direction: .left)
+                return answer(engine.moveWindow(direction: .left), request.command)
             case "right":
-                engine.moveWindow(direction: .right)
+                return answer(engine.moveWindow(direction: .right), request.command)
             case "up":
-                engine.moveWindow(direction: .up)
+                return answer(engine.moveWindow(direction: .up), request.command)
             case "down":
-                engine.moveWindow(direction: .down)
+                return answer(engine.moveWindow(direction: .down), request.command)
             default:
                 return .failure("move: unknown direction `\(first)`")
             }
-            return .success()
 
         case .moveNodeToWorkspace:
             guard let first = args.first else {
                 return .failure("move-node-to-workspace requires N|next|prev")
             }
-            let follow = args.contains("--follow")
+            guard args.count == 1 || (args.count == 2 && args[1] == "--follow") else {
+                return .failure("move-node-to-workspace: expected N (N >= 1)|next|prev [--follow]")
+            }
+            let follow = args.count == 2
             switch first {
             case "next":
                 return answer(engine.moveNodeToWorkspace(target: .next, follow: follow), request.command)
@@ -385,7 +389,8 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         case .pan:
             guard let first = args.first else { return .failure("pan requires +N or -N") }
-            guard (first.hasPrefix("+") || first.hasPrefix("-")),
+            guard args.count == 1,
+                (first.hasPrefix("+") || first.hasPrefix("-")),
                 let steps = Int(first.dropFirst()), steps > 0
             else {
                 return .failure("pan requires +N or -N (e.g. +1, -2)")
@@ -411,7 +416,9 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 targetArgs = Array(args[0..<flagIndex])
             }
             if let stale = staleDisplay(monitorID, request.command) { return stale }
-            guard let target = targetArgs.first else { return .failure("columns requires 2|3|4|next|prev") }
+            guard targetArgs.count == 1, let target = targetArgs.first else {
+                return .failure("columns requires 2|3|4|next|prev")
+            }
             switch target {
             case "next":
                 return answer(engine.setColumns(.next, monitorID: monitorID), request.command)
@@ -503,6 +510,7 @@ private func startDaemonLogCapWatch() {
     let timer = Timer(timeInterval: 60, repeats: true) { _ in
         truncateStderrLog(at: path, cap: cap)
     }
+    timer.tolerance = 10
     RunLoop.main.add(timer, forMode: .common)
 }
 

@@ -72,7 +72,7 @@ enum DesktopAppAction: CaseIterable, Equatable {
 /// constants: the raw-number switch this replaces derived the ctrl+digit
 /// fallback with linear arithmetic, but keycodes are NOT linear
 /// (5→23, 6→22, 9→25, 0→29…), so ctrl+5 and beyond launched the wrong slot.
-enum KeyBindings {
+enum LauncherKeyBindings {
     /// Walker's `page_jump_items` default.
     static let pageJumpItems = 10
 

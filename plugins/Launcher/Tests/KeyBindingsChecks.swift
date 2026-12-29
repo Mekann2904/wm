@@ -19,14 +19,14 @@ enum KeyBindingsSelfTest {
             _ keyCode: Int,
             _ modifiers: NSEvent.ModifierFlags = []
         ) -> LauncherAction? {
-            KeyBindings.action(keyCode: keyCode, modifiers: modifiers)
+            LauncherKeyBindings.action(keyCode: keyCode, modifiers: modifiers)
         }
 
         // Navigation.
         check(resolve(kVK_DownArrow) == .moveSelection(1), "Down moves selection down")
         check(resolve(kVK_UpArrow) == .moveSelection(-1), "Up moves selection up")
         check(
-            resolve(kVK_PageDown) == .moveSelection(KeyBindings.pageJumpItems),
+            resolve(kVK_PageDown) == .moveSelection(LauncherKeyBindings.pageJumpItems),
             "PageDown jumps page_jump_items"
         )
 

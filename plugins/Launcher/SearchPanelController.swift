@@ -567,7 +567,7 @@ final class SearchPanelController:
 
     private func handleKey(_ event: NSEvent) -> NSEvent? {
         guard panel.isVisible, field.window === panel else { return event }
-        guard let action = KeyBindings.action(
+        guard let action = LauncherKeyBindings.action(
             keyCode: Int(event.keyCode),
             modifiers: event.modifierFlags
         ) else {

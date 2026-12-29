@@ -14,6 +14,8 @@ private func ioHIDSetModifierLockState(
 package final class InputController: InputExtensionClaiming {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var mainStallObserver: CFRunLoopObserver?
+    private var mainTurnStartedAt: CFAbsoluteTime = 0
     private var pointerTimer: Timer?
     private var optionTapTimer: Timer?
     private var tapRecovery = TapRecovery()
@@ -195,7 +197,41 @@ package final class InputController: InputExtensionClaiming {
         let front = NSWorkspace.shared.frontmostApplication
         noteFrontmostApplication(bundleIdentifier: front?.bundleIdentifier, executableName: front?.executableURL?.lastPathComponent)
         startPointerTracking(engine: engine)
+        startMainStallObserver()
         return true
+    }
+
+    private func startMainStallObserver() {
+        stopMainStallObserver()
+        let activities: CFRunLoopActivity = [.afterWaiting, .beforeWaiting]
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault, activities.rawValue, true, 0
+        ) { [weak self] _, activity in
+            guard let self else { return }
+            let now = CFAbsoluteTimeGetCurrent()
+            if activity == .afterWaiting {
+                self.mainTurnStartedAt = now
+            } else if activity == .beforeWaiting, self.mainTurnStartedAt > 0 {
+                let elapsed = now - self.mainTurnStartedAt
+                self.mainTurnStartedAt = 0
+                if elapsed > 0.008 {
+                    Trace.Metrics.record(.mainStalls)
+                    Trace.log("main stall \(Trace.ms(now - elapsed, now))")
+                }
+            }
+        }
+        if let observer {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            mainStallObserver = observer
+        }
+    }
+
+    private func stopMainStallObserver() {
+        if let observer = mainStallObserver {
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+            mainStallObserver = nil
+        }
+        mainTurnStartedAt = 0
     }
 
     /// The daemon's stationary pointer tracking: a tick focuses the window under the pointer
@@ -204,10 +240,10 @@ package final class InputController: InputExtensionClaiming {
     package func startPointerTracking(engine: Engine) -> Timer {
         pointerTimer?.invalidate()
         previousTick = nil
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self, weak engine] _ in
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak engine] _ in
             guard let self else { return }
             let now = DispatchTime.now()
-            if let previous = self.previousTick, now >= previous + .milliseconds(400) {
+            if let previous = self.previousTick, now >= previous + .milliseconds(800) {
                 let gap = (now.uptimeNanoseconds - previous.uptimeNanoseconds) / 1_000_000
                 let line = "[wm] input timer gap=\(gap)ms at \(Self.tapTimestamp())\n"
                 FileHandle.standardError.write(Data(line.utf8))
@@ -224,6 +260,7 @@ package final class InputController: InputExtensionClaiming {
             else { return }
             engine.focusWindow(at: point)
         }
+        timer.tolerance = 0.15
         pointerTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         return timer
@@ -234,6 +271,7 @@ package final class InputController: InputExtensionClaiming {
     }
 
     public func stop() {
+        stopMainStallObserver()
         pointerTimer?.invalidate()
         pointerTimer = nil
         tapRecovery.cancel()

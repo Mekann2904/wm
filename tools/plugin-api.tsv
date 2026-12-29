@@ -750,7 +750,9 @@ WmCore	Support	plugin	func	PluginState.read	public func read<Value: Decodable>(_
 WmCore	Support	plugin	func	PluginState.remove	public func remove()
 WmCore	Support	plugin	func	PluginState.write	@discardableResult public func write<Value: Encodable>(_ value: Value) -> Bool
 WmCore	Support	plugin	type	Trace	public enum Trace
+WmCore	Support	plugin	func	Trace.animatorSettled	public static func animatorSettled(kind: String, monitor: MonitorId, ticks: Int, maxGap: CFTimeInterval, startedAt: CFAbsoluteTime, now: CFAbsoluteTime)
 WmCore	Support	plugin	func	Trace.log	public static func log(_ message: @autoclosure () -> String)
+WmCore	Support	plugin	func	Trace.recordRingQuery	public static func recordRingQuery()
 WmCore	Support	plugin	type	WorkspaceSwitch	public enum WorkspaceSwitch: String, Equatable
 WmCore	Windows	plugin	type	AXKernel	public enum AXKernel
 WmCore	Windows	plugin	func	AXKernel.elementArrayValue	public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]

@@ -306,4 +306,108 @@ public enum Trace {
         let frac = absTenths % 10
         return negative ? "-\(whole).\(frac)ms" : "\(whole).\(frac)ms"
     }
+
+    /// A plugin's one counter: Metrics is package, which a plugin cannot name.
+    public static func recordRingQuery() {
+        Metrics.record(.ringQueries)
+    }
+
+    /// A plugin's animator reports one settled animation: ms is package, which a plugin cannot name.
+    public static func animatorSettled(
+        kind: String, monitor: MonitorId, ticks: Int, maxGap: CFTimeInterval,
+        startedAt: CFAbsoluteTime, now: CFAbsoluteTime
+    ) {
+        log(
+            "animator settle kind=\(kind) monitor=\(monitor)"
+                + " ticks=\(ticks)"
+                + " maxGap=\(ms(0, maxGap))"
+                + " total=\(ms(startedAt, now))"
+        )
+    }
+
+    /// Low-overhead IPC, write-amplification, and main-thread stall counters flushed periodically
+    /// when tracing is enabled so `trace.log` records totals without per-call formatting overhead.
+    package enum Metrics {
+        package enum Counter: Int, CaseIterable {
+            case axRaise
+            case axSetPosition
+            case axSetSize
+            case axSetFocus
+            case axGetFocus
+            case axSetMain
+            case axSkipRaise
+            case axSkipFocusRead
+            case wsWindowList
+            case wsWindowListCacheHit
+            case wsWindowInfo
+            case wsWindowFrames
+            case wsWindowImage
+            case wsDisplayCapture
+            case frameWrites
+            case frameSkippedPos
+            case frameRetries
+            case frameVerifies
+            case mainStalls
+            case ringQueries
+        }
+
+        private static let lock = UnfairLock()
+        private static var counts = [Int](repeating: 0, count: Counter.allCases.count)
+        private static var lastFlushAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+        package static let flushInterval: CFTimeInterval = 30.0
+
+        @inline(__always)
+        package static func record(_ counter: Counter, _ delta: Int = 1) {
+            lock.lock()
+            counts[counter.rawValue] &+= delta
+            lock.unlock()
+        }
+
+        package static func snapshot() -> [Counter: Int] {
+            lock.lock()
+            let current = counts
+            lock.unlock()
+            var result: [Counter: Int] = [:]
+            for c in Counter.allCases {
+                let v = current[c.rawValue]
+                if v != 0 { result[c] = v }
+            }
+            return result
+        }
+
+        package static func reset() {
+            lock.lock()
+            counts = [Int](repeating: 0, count: Counter.allCases.count)
+            lastFlushAt = CFAbsoluteTimeGetCurrent()
+            lock.unlock()
+        }
+
+        package static func flushIfDue(now: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
+            guard Trace.quickEnabled() else { return }
+            lock.lock()
+            guard now - lastFlushAt >= flushInterval else {
+                lock.unlock()
+                return
+            }
+            let elapsed = now - lastFlushAt
+            let current = counts
+            counts = [Int](repeating: 0, count: Counter.allCases.count)
+            lastFlushAt = now
+            lock.unlock()
+            var total = 0
+            for v in current { total &+= v }
+            guard total > 0 else { return }
+            func c(_ k: Counter) -> Int { current[k.rawValue] }
+            Trace.log(
+                "metrics window=\(Int(elapsed.rounded()))s"
+                    + " ax(raise=\(c(.axRaise)) skipRaise=\(c(.axSkipRaise)) focus=\(c(.axSetFocus))"
+                    + " read=\(c(.axGetFocus)) skipRead=\(c(.axSkipFocusRead)) main=\(c(.axSetMain))"
+                    + " pos=\(c(.axSetPosition)) size=\(c(.axSetSize)))"
+                    + " ws(list=\(c(.wsWindowList)) hit=\(c(.wsWindowListCacheHit)) info=\(c(.wsWindowInfo))"
+                    + " frames=\(c(.wsWindowFrames)) img=\(c(.wsWindowImage)) disp=\(c(.wsDisplayCapture)))"
+                    + " write(ok=\(c(.frameWrites)) skipPos=\(c(.frameSkippedPos)) retry=\(c(.frameRetries)) verify=\(c(.frameVerifies)))"
+                    + " ring=\(c(.ringQueries)) mainStalls=\(c(.mainStalls))"
+            )
+        }
+    }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import QuartzCore
 import WmCore
 
 final class TransitionTicker {
@@ -11,7 +12,9 @@ final class TransitionTicker {
     }
 
     private let target = Target()
+    private var link: CADisplayLink?
     private var timer: Timer?
+    private var boundDisplayID: MonitorId?
 
     init() {}
 
@@ -19,21 +22,43 @@ final class TransitionTicker {
         target.handler = handler
     }
 
-    /// Steps far faster than the display: the windows of a glide then reach the
-    /// window server within a step of each other, whatever frame boundary falls
-    /// between their writes.
-    func start() {
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: Animator.stepInterval, repeats: true) { [target] _ in
-            target.fire()
+    /// Synchronizes glide ticks to the animating display's refresh cycle (`CADisplayLink`) rather
+    /// than polling on a 1,000 Hz main-thread timer, falling back to 60 Hz when headless.
+    func start(on monitor: MonitorId? = nil) {
+        let wanted = monitor
+        if link != nil || timer != nil {
+            guard wanted != nil, wanted != boundDisplayID else { return }
+            stop()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        boundDisplayID = wanted
+        let screen = wanted.flatMap { id in
+            NSScreen.screens.first {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
+            }
+        } ?? NSScreen.main
+        if let screen {
+            let link = screen.displayLink(target: target, selector: #selector(Target.fire))
+            link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
+            self.link = link
+        } else {
+            let timer = Timer(
+                timeInterval: 1.0 / 60.0,
+                target: target,
+                selector: #selector(Target.fire),
+                userInfo: nil,
+                repeats: true
+            )
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        }
     }
 
     func stop() {
+        link?.invalidate()
+        link = nil
         timer?.invalidate()
         timer = nil
+        boundDisplayID = nil
     }
 }
 
@@ -146,6 +171,9 @@ final class Animator {
         var entries: [Entry]
         let settled: (Bool) -> Void
         var cancelled = false
+        var tickCount = 0
+        var lastStepAt: CFAbsoluteTime?
+        var maxStepGap: CFTimeInterval = 0
 
         init(
             duration: Double,
@@ -250,7 +278,9 @@ final class Animator {
         )
         if !running {
             running = true
-            ticker.start()
+            ticker.start(on: monitor)
+        } else {
+            ticker.start(on: monitor)
         }
     }
 
@@ -322,6 +352,11 @@ final class Animator {
         var ended: [(MonitorId, Animation)] = []
         for (monitor, animation) in current {
             guard current[monitor] === animation else { continue }
+            animation.tickCount += 1
+            if let prev = animation.lastStepAt {
+                animation.maxStepGap = max(animation.maxStepGap, now - prev)
+            }
+            animation.lastStepAt = now
             switch animation.timing {
             case .curve:
                 let progress = animation.duration > 0 ? (now - animation.startedAt) / animation.duration : 1
@@ -380,6 +415,12 @@ final class Animator {
         }
         for (monitor, animation) in ended where current[monitor] === animation {
             current[monitor] = nil
+            if animation.tickCount > 0 {
+                Trace.animatorSettled(
+                    kind: "\(animation.kind)", monitor: monitor, ticks: animation.tickCount,
+                    maxGap: animation.maxStepGap, startedAt: animation.startedAt, now: now
+                )
+            }
             scheduleCompletion(animation)
         }
         if current.isEmpty, running {

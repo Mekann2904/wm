@@ -65,6 +65,7 @@ commands:
   prepare-restart
   reload-config
   measure-corners
+  launcher:toggle
   launcher:double-tap
   launcher:triple-tap
   fullscreen [toggle|on|off]
@@ -81,6 +82,7 @@ focus	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overvie
 fullscreen	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
 grid	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
 launcher:double-tap	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
+launcher:toggle	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
 launcher:triple-tap	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
 measure-corners	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
 move	1	cannot connect to $HOME/Library/Application Support/mac-overflow-overview/ipc.sock — is the daemon running? (wm daemon)
@@ -111,8 +113,8 @@ check-config	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overv
 check-config --config MISSING	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 --config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 --config EMPTY --config EMPTY check-config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
-status extra	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | status takes no argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   prepare-restart |   reload-config |   measure-corners |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   panel <toggle|on|off|next|prev> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
-panel on off	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | panel takes one argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   prepare-restart |   reload-config |   measure-corners |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   panel <toggle|on|off|next|prev> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
+status extra	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | status takes no argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   prepare-restart |   reload-config |   measure-corners |   launcher:toggle |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   panel <toggle|on|off|next|prev> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
+panel on off	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | panel takes one argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   prepare-restart |   reload-config |   measure-corners |   launcher:toggle |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   panel <toggle|on|off|next|prev> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
 [fixture]
 usage: 0
 usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]

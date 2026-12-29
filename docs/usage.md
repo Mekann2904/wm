@@ -78,7 +78,7 @@ The default package includes all plugins. The minimal package has no bar, defaul
 | `bar-clock` | bar | The clock of the strip and the calendar of the popup | none |
 | `drop-indicator` | daemon | Shows where a dragged window will land | none |
 | `input-profile` | daemon | The default chords and the Eisu hold layer | none |
-| `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |
+| `launcher` | daemon | Searches installed apps or launches an app on Option taps | 6 keys, see [Launcher](#launcher) |
 | `maximize` | daemon | Maximizes a window with `fullscreen` | none |
 | `overview` | daemon | Shows window previews with `overview` | See `overview.*` in [configuration keys](../README.md#configuration-keys) |
 | `transitions` | daemon | Animates layout changes and workspace switches | See `animation.*` in [configuration keys](../README.md#configuration-keys) |
@@ -89,6 +89,15 @@ The default package includes all plugins. The minimal package has no bar, defaul
 Overview requires **Screen Recording**. Wallpaper changes require **Automation** access to System Events. Neither permission is needed for basic tiling.
 
 ### Launcher
+
+Run `wm launcher:toggle` to open or close application search. Type a name, use the arrow keys to select a result, then press Return to launch it or Escape to dismiss. Control-P pins or unpins the selected application.
+
+To use Command-Space, disable the standalone `mac-launcher` (and the Spotlight shortcut if enabled), then add this binding:
+
+```toml
+[binds]
+"cmd+space" = "launcher:toggle"
+```
 
 Tap Option twice or three times to launch an app. Each tap must last at most 0.3 seconds. An empty bundle identifier disables that action.
 

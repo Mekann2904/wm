@@ -27,6 +27,16 @@ package final class InputController: InputExtensionClaiming {
     /// daemon says so before the tap starts.
     package var overviewLinked = false
     private var systemGestureOverlayActive = false
+    private var standaloneLauncherActive = false
+    private var keyPanelInput: (any InputExtension)? { NSApp?.keyWindow?.delegate as? any InputExtension }
+    private var launcherHoldsFocus: Bool {
+        standaloneLauncherActive || keyPanelInput?.holdsFocus() == true || inputExtension?.holdsFocus() == true
+    }
+
+    package func noteFrontmostApplication(bundleIdentifier: String?, executableName: String?) {
+        systemGestureOverlayActive = bundleIdentifier == "com.apple.dock"
+        standaloneLauncherActive = executableName == "mac-launcher"
+    }
     private var activationObserver: NSObjectProtocol?
     package weak var engine: Engine?
     package var keyHandler: ((Ipc.Request) -> Void)?
@@ -180,8 +190,10 @@ package final class InputController: InputExtensionClaiming {
             queue: .main
         ) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            self?.systemGestureOverlayActive = app?.bundleIdentifier == "com.apple.dock"
+            self?.noteFrontmostApplication(bundleIdentifier: app?.bundleIdentifier, executableName: app?.executableURL?.lastPathComponent)
         }
+        let front = NSWorkspace.shared.frontmostApplication
+        noteFrontmostApplication(bundleIdentifier: front?.bundleIdentifier, executableName: front?.executableURL?.lastPathComponent)
         startPointerTracking(engine: engine)
         return true
     }
@@ -205,7 +217,7 @@ package final class InputController: InputExtensionClaiming {
             guard let engine,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
-                self.inputExtension?.holdsFocus() != true,
+                !self.launcherHoldsFocus,
                 !engine.platform.mouseButtonDown,
                 !engine.changes.hasActiveDrags,
                 let point = engine.pointerLocation()
@@ -227,7 +239,7 @@ package final class InputController: InputExtensionClaiming {
         tapRecovery.cancel()
         forgetChords()
         overviewZoneArmed = true
-        systemGestureOverlayActive = false
+        noteFrontmostApplication(bundleIdentifier: nil, executableName: nil)
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
@@ -393,6 +405,7 @@ package final class InputController: InputExtensionClaiming {
             let location = event.location
             let point = Point(x: location.x, y: location.y)
             engine?.notePointerEvent(point)
+            if launcherHoldsFocus { return true }
             if let engine {
                 // The store keeps the frames; a move maps nothing. (Dec 18)
                 let zone = Self.overviewZoneTransition(
@@ -408,7 +421,7 @@ package final class InputController: InputExtensionClaiming {
                     return true
                 }
             }
-            if systemGestureOverlayActive || inputExtension?.holdsFocus() == true {
+            if systemGestureOverlayActive {
                 return true
             }
             engine?.focusWindow(at: point)
@@ -495,6 +508,7 @@ package final class InputController: InputExtensionClaiming {
     package func noteClick(at point: Point) {
         engine?.notePointerEvent(point)
         engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
+        keyPanelInput?.releaseFocusHold()
         inputExtension?.releaseFocusHold()
     }
 

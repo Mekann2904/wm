@@ -165,8 +165,8 @@ extension ActiveBorderController {
         var frame: Box?
     }
 
-    /// The level of the ring's own panel.
-    static let ringWindowLevel = NSWindow.Level.floating
+    /// Keep the border above normal windows without drawing over floating panels.
+    static let ringWindowLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
 
     /// The windows above the target that hide the target and not the ring. One
     /// above the ring's level hides the ring by itself and one at its level is

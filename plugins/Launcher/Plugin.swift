@@ -3,6 +3,7 @@ import Foundation
 import WmCore
 
 public final class Feature: WmPlugin {
+    private let search = SearchPanelController()
     private var settings: LauncherSettings
 
     public init(context: PluginContext) {
@@ -20,6 +21,10 @@ public final class Feature: WmPlugin {
     }
 
     public static let commands: [PluginCommandSpec] = [
+        Feature.make("launcher:toggle", on: Feature.self) { feature, _ in
+            feature.search.toggle()
+            return .success()
+        },
         Feature.make("launcher:double-tap", on: Feature.self) { feature, _ in
             feature.launch(feature.settings.doubleTap)
         },
@@ -29,6 +34,7 @@ public final class Feature: WmPlugin {
     ]
 
     public func start() {}
+    public func stop() { search.stop() }
 
     public func reload(context: PluginContext) {
         settings = LauncherSettings(context.settings)

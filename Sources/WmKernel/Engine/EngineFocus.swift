@@ -113,7 +113,8 @@ extension Engine {
                 ownPid: Self.ownPID
             )
         else {
-            followMouseProbe = (point, key)
+            // Only an empty hit is stable: the frontmost app can change under a still pointer.
+            followMouseProbe = target == nil ? (point, key) : nil
             return bail(boxes.isEmpty ? "no-boxes" : "no-target")
         }
         if followMouseBlocked(point: point, target: target, key: key) { return bail("popup-blocked") }

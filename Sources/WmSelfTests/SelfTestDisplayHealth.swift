@@ -70,6 +70,10 @@ extension SelfTest {
             timer.fire()
             check(engine.focusedWindowID == current.windowID, "stationary tracking respects caps focus ownership")
             focusHold.holds = false
+            input.noteFrontmostApplication(bundleIdentifier: nil, executableName: "mac-launcher")
+            timer.fire()
+            check(engine.focusedWindowID == current.windowID, "a stationary pointer cannot take focus from standalone application search")
+            input.noteFrontmostApplication(bundleIdentifier: "net.kovidgoyal.kitty", executableName: "kitty")
             timer.fire()
             check(engine.focusedWindowID == local.windowID,
                   "stationary pointer regains focus after another window takes focus")

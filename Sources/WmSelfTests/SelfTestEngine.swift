@@ -3092,7 +3092,7 @@ extension SelfTest {
         _ = engine.focusWindow(at: inside)
         check(engine.followMouseMemo?.key == built?.key, "follow memo: an identical key reuses the cached context")
 
-        let outside = Point(x: 120, y: 700)
+        let outside = Point(x: 0, y: 0)
         check(engine.focusWindow(at: outside) == nil && engine.followMouseProbe?.point == outside,
               "pointer poll: a pointer over no window is remembered with the state it saw")
         engine.frameEvidenceVersion &+= 1
@@ -3151,18 +3151,14 @@ extension SelfTest {
         let inside = Point(x: 120, y: 140)
 
         Self.scriptedPlatform(of: engine).surfaces = { [] }
-        Self.scriptedPlatform(of: engine).frontmost = { 995_002 }
-        check(
-            engine.focusWindow(at: inside) == 55,
-            "follow mouse: a model-focused window takes the focus back when another app is frontmost")
-        engine.followMouseProbe = nil
-        Self.scriptedPlatform(of: engine).surfaces = { [] }
         Self.scriptedPlatform(of: engine).frontmost = { 995_001 }
         check(
             engine.focusWindow(at: inside) == nil,
             "follow mouse: a still pointer over the frontmost app's window sends no focus")
-        engine.followMouseProbe = nil
-        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { 995_002 }
+        check(
+            engine.focusWindow(at: inside) == 55,
+            "follow mouse: a stationary pointer takes focus back after the frontmost app changes")
         Self.scriptedPlatform(of: engine).frontmost = { nil }
         check(
             engine.focusWindow(at: inside) == nil,

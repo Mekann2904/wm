@@ -183,6 +183,8 @@ private func drawKeyRules(_ test: inout SelfTest) {
 }
 private func occluderRules(_ test: inout SelfTest) {
     let ringLevel = ActiveBorderController.ringWindowLevel.rawValue
+    test.check(NSWindow.Level.normal.rawValue < ringLevel && ringLevel < NSWindow.Level.floating.rawValue,
+               "the active border draws above normal windows but below floating launcher panels")
     let below = Box(x: 10, y: 20, width: 300, height: 200)
     let belowAgain = Box(x: 0, y: 0, width: 50, height: 50)
 

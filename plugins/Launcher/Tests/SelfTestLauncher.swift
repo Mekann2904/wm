@@ -5,6 +5,12 @@ import WmSelfTests
 
 extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
+        { test in
+            test.check(LauncherStoreSelfTest.run() == 0, "application search")
+            test.check(KeyBindingsSelfTest.run() == 0, "search key bindings")
+            test.check(PinModelSelfTest.run() == 0, "pinned applications")
+            test.check(ThemeSelfTest.run() == 0, "search panel theme")
+        },
         { test in launcherSocketArguments(&test) },
         { test in launcherLaunchRules(&test) },
         { test in launcherSettingsComeThroughTheCursor(&test) },
@@ -95,8 +101,8 @@ func launcherLaunchRules(_ test: inout SelfTest) {
         "that failure writes the not-found line once"
     )
     test.check(
-        Feature.commands.map(\.name) == ["launcher:double-tap", "launcher:triple-tap"],
-        "the dispatcher reaches the two launch commands as launcher:double-tap and launcher:triple-tap"
+        Feature.commands.map(\.name) == ["launcher:toggle", "launcher:double-tap", "launcher:triple-tap"],
+        "the dispatcher exposes search and both tap actions"
     )
 }
 

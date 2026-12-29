@@ -40,6 +40,7 @@ extension SelfTest {
     }
 
     mutating func settingsOwnership() {
+        windowRuleIntake()
         configIssuesAreReportedPerLine()
         configHeaderCommentKeepsTheSection()
         configCommentAfterAQuotedValueKeepsTheValue()

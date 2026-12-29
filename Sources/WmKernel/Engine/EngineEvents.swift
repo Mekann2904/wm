@@ -486,7 +486,7 @@ extension Engine: KernelInbox {
     /// report that led there is not held: the creation's own focus read takes the focus when
     /// the application is frontmost.
     private func adoptMissedWindow(_ id: WindowId, of pid: pid_t) {
-        guard pid != getpid(), pendingMissedAdoptions.insert(id).inserted else { return }
+        guard pid != getpid(), catalog.ignored[id] != pid, pendingMissedAdoptions.insert(id).inserted else { return }
         platform.launchedWindows(ofApplication: pid) { [weak self] result in
             guard let self else { return }
             self.pendingMissedAdoptions.remove(id)

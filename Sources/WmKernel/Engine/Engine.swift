@@ -376,7 +376,7 @@ package final class Engine {
         self.uptime = uptime
         self.deadlines = deadlines
         self.pictures = ports.pictures
-        catalog = WindowCatalog(platform: platform)
+        catalog = WindowCatalog(platform: platform, rules: config.windowRules)
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
         store = WorkspaceStore(monitors: monitors ?? platform.monitors())
@@ -1082,6 +1082,7 @@ package final class Engine {
         defer { commit(at: .command) }
         let columnsChanged = newConfig.visibleColumns != config.visibleColumns
         config = newConfig
+        catalog.rules = newConfig.windowRules
         region.settingsChanged()
         regionChanged.send()
         askOverlay { $0.close(immediate: false) }

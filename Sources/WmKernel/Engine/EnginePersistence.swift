@@ -644,7 +644,7 @@ extension Engine {
         let savedIDs = Set(savedContexts.flatMap {
             $0.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) } + $0.pinned.map(\.id)
         })
-        let liveIDs = recordedIDs.union(catalog.windowServerIDs ?? savedIDs)
+        let liveIDs = recordedIDs.union(catalog.windowServerIDs ?? savedIDs).subtracting(catalog.ignored.keys)
         let awaitingAX = liveIDs.subtracting(recordedIDs)
         var restoredAnyLiveWindow = false
         var restoredIDs = Set<WindowId>()

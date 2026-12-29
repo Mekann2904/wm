@@ -28,7 +28,11 @@ public final class WindowCatalog {
 
     private let platform: any PlatformPort
 
-    package init(platform: any PlatformPort) {
+    var rules: [WindowRule]
+    private(set) var ignored: [WindowId: pid_t] = [:]
+
+    package init(platform: any PlatformPort, rules: [WindowRule] = []) {
+        self.rules = rules
         self.platform = platform
     }
 
@@ -100,7 +104,7 @@ public final class WindowCatalog {
     private func snapshot() -> Ledger {
         let known = cachedIDs ?? Set(records.keys)
         cachedIDs = known
-        return Ledger(known: known, frames: records.mapValues { $0.frame }, floating: floatingWindowIDs)
+        return Ledger(known: ignored.isEmpty ? known : known.union(ignored.keys), frames: records.mapValues { $0.frame }, floating: floatingWindowIDs)
     }
 
     /// Written on the main thread, read on the scan queue as a queued scan is about to run.
@@ -135,6 +139,11 @@ public final class WindowCatalog {
         } else {
             windowServerIDs = nil
         }
+        if let listed = scan.listed, !ignored.isEmpty {
+            ignored = ignored.filter { id, pid in
+                listed.contains(id) && (scan.ownerPIDs[id] ?? pid) == pid
+            }
+        }
         lastScanFailed = scan.listed == nil
         discoveredIDs.removeAll(keepingCapacity: true)
         recycledIDs.removeAll(keepingCapacity: true)
@@ -157,6 +166,7 @@ public final class WindowCatalog {
             recordsLock.lock()
             for record in scan.discovered
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
+                guard let record = admitted(record) else { continue }
                 records[record.windowID] = record
                 discoveredIDs.insert(record.windowID)
                 if record.minimumSize != nil { constrainedCount += 1 }
@@ -229,10 +239,23 @@ public final class WindowCatalog {
         }
     }
 
+    private func admitted(_ record: WindowRecord) -> WindowRecord? {
+        let id = record.windowID
+        guard ignored[id] != record.pid else { return nil }
+        ignored[id] = nil
+        guard !rules.isEmpty, floatingOwners[id] == nil,
+            let rule = rules.first(where: { $0.matches(record) }) else { return record }
+        if rule.classification == .unmanaged {
+            ignored[id] = record.pid
+            return nil
+        }
+        return record.classified(as: rule.classification)
+    }
+
     public func register(_ record: WindowRecord) {
         recordsLock.lock()
         defer { recordsLock.unlock() }
-        guard records[record.windowID] == nil else { return }
+        guard records[record.windowID] == nil, let record = admitted(record) else { return }
         records[record.windowID] = record
         if record.minimumSize != nil { constrainedCount += 1 }
         membershipVersion &+= 1
@@ -240,6 +263,7 @@ public final class WindowCatalog {
 
     public func forget(_ id: WindowId) {
         recordsLock.lock()
+        ignored[id] = nil
         discoveredIDs.remove(id)
         if let removed = records.removeValue(forKey: id) {
             if removed.minimumSize != nil { constrainedCount -= 1 }

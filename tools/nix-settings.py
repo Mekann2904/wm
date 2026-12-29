@@ -351,6 +351,8 @@ def row_lines(row, depth):
     pad = "  " * depth
     name = attr(row["name"])
     if row["shape"] == "leaf":
+        if row["default"] is None:
+            return ["%s%s = mkOption { type = %s; };" % (pad, name, row["type"])]
         return ["%s%s = mkOption { type = %s; default = %s; };" % (pad, name, row["type"], row["default"])]
     if row["shape"] == "list":
         head = ["%s%s = mkOption {" % (pad, name), "%s  type = types.listOf (types.submodule {" % pad]
@@ -407,10 +409,13 @@ def module_text(rows, plugins, aliases=()):
     ]
     lines += [line for row in top for line in row_lines(row, 4)]
     lines += ["      };", "    })", "  ];", "})"]
+    tables = table_sections(plugins)
+    if any(row["section"] == "window" and row["shape"] == "list" for row in rows):
+        tables.append("window.rule")
     lines += [
         "// {",
         "  # The lists that are tables: one [plugin.<name>.<table>.<n>] per entry, and no line when empty.",
-        "  tables = [%s ];" % "".join(" " + nix_string(table) for table in table_sections(plugins)),
+        "  tables = [%s ];" % "".join(" " + nix_string(table) for table in tables),
     ]
     if aliases:
         renames = sorted({older + " = " + nix_string(table) + ";" for table, older in OLDER_LISTS.items()})
@@ -429,6 +434,11 @@ def generate(package):
     with open(os.path.join(package, usage.layout.CORE, "Support", "Config.swift"), encoding="utf-8") as handle:
         config = handle.read()
         rows = core_options(config)
+    if "var windowRules:" in config:
+        selectors = [leaf("window.rule", name, "types.str", '""')
+                     for name in ("app-id", "owner", "title-contains")]
+        action = leaf("window.rule", "action", 'types.enum [ "tile" "float" "ignore" ]', None)
+        rows.append(group("window", "rule", "list", selectors + [action]))
     plugins = plugin_options(package)
     rows += alias_options(config, plugins)
     return module_text(rows, plugins, section_aliases(config)), (

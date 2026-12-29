@@ -29,6 +29,7 @@ public struct Config: Equatable {
     public var captureFrameIntervalMs: Double = 33
 
     public var border = BorderConfig()
+    package var windowRules: [WindowRule] = []
 
 
     public init() {}
@@ -62,6 +63,9 @@ public struct Config: Equatable {
                     skipping = false
                     lines[name, default: [:]][""] = number
                 case let .stored(name):
+                    if name.hasPrefix("window.rule."), sections[name] != nil {
+                        issues.append(ConfigIssue(line: number, section: name, message: "duplicate window rule"))
+                    }
                     section = name
                     skipping = false
                     sections[name] = sections[name] ?? [:]
@@ -86,6 +90,9 @@ public struct Config: Equatable {
             let value = stripComment(rawValue)
 
             if !coreSections.contains(section) {
+                if section.hasPrefix("window.rule."), sections[section]?[key] != nil {
+                    issues.append(ConfigIssue(line: number, section: section, message: "duplicate rule key \(key)"))
+                }
                 sections[section, default: [:]][key] = value
                 lines[section, default: [:]][key] = number
                 if section == "binds" {
@@ -104,6 +111,18 @@ public struct Config: Equatable {
             }
         }
 
+        let rules = sections.keys.filter { $0.hasPrefix("window.rule.") }
+            .sorted { (lines[$0]?[""] ?? 0) < (lines[$1]?[""] ?? 0) }
+        for name in rules {
+            let values = sections.removeValue(forKey: name) ?? [:]
+            guard !issues.contains(where: { $0.section == name }) else { continue }
+            let table = PluginSettings.cursor(name, under: "rule", sections: [name: values], lines: lines)
+            if name.split(separator: ".").count != 3 {
+                table.reject("use [window.rule.<name>] with a single name")
+            }
+            if let rule = WindowRule(table) { config.windowRules.append(rule) }
+            issues += table.report
+        }
         issues += config.validate(lines)
         return ConfigLoad(config: config, sections: sections, binds: binds, lines: lines, issues: issues)
     }

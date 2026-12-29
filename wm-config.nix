@@ -49,7 +49,8 @@ let
       # `tables` naming each list as that spelling did.
       aliased = entry:
         let aliases = builtins.filter (alias: alias.name == entry.name) schema.sectionAliases; in
-        if aliases == [ ] then section "${path}.${entry.name}" entry.name entry.v
+        if entry.name == "window" then pluginTable "${path}.window" "window" "window" entry.v
+        else if aliases == [ ] then section "${path}.${entry.name}" entry.name entry.v
         else
           let
             alias = builtins.head aliases;

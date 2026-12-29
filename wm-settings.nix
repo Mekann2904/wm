@@ -61,6 +61,24 @@ in
                 };
                 default = { };
               };
+              window = mkOption {
+                type = types.submodule {
+                  options = {
+                    rule = mkOption {
+                      type = types.listOf (types.submodule {
+                        options = {
+                          app-id = mkOption { type = types.str; default = ""; };
+                          owner = mkOption { type = types.str; default = ""; };
+                          title-contains = mkOption { type = types.str; default = ""; };
+                          action = mkOption { type = types.enum [ "tile" "float" "ignore" ]; };
+                        };
+                      });
+                      default = [ ];
+                    };
+                  };
+                };
+                default = { };
+              };
               panel = mkOption {
                 type = types.submodule {
                   options = {
@@ -194,7 +212,7 @@ in
 })
 // {
   # The lists that are tables: one [plugin.<name>.<table>.<n>] per entry, and no line when empty.
-  tables = [ "plugin.panel.app" ];
+  tables = [ "plugin.panel.app" "window.rule" ];
   # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:
   # `core.<name>` renders [<name>] under `own`, and `lists` names each table as the older spelling did.
   sectionAliases = [

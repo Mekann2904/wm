@@ -68,6 +68,38 @@ Choose 2, 3, or 4 columns. Set `duration-ms` between 0 and 100. Use 0 for instan
 
 Run `wm --config PATH check-config` to validate a file. Use `wm reload-config` to reread the current file. Restart the daemon to select another file.
 
+### Window rules
+
+Give each rule a unique name. The first matching rule in file order wins.
+
+```toml
+[window.rule.preview]
+app-id = "com.apple.Safari"
+title-contains = "Preview"
+action = "float"
+
+[window.rule.safari]
+app-id = "com.apple.Safari"
+action = "tile"
+
+[window.rule.helper]
+owner = "Example Helper"
+action = "ignore"
+```
+
+Use at least one selector. All selectors must match. `app-id` matches the bundle identifier and `owner` matches the process owner name exactly. `title-contains` matches a literal substring of the initial title. All comparisons are case-sensitive.
+
+`float` keeps the window managed outside the grid. `tile` uses normal grid placement. `ignore` leaves the window to the app. Rules only apply to windows that pass the platform's safety checks. Reloading changes future admissions, not existing placements. Restart to check open windows again. Later title changes do not trigger a rule.
+
+In Nix, use an ordered list:
+
+```nix
+settings.core.window.rule = [
+  { app-id = "com.apple.Safari"; title-contains = "Preview"; action = "float"; }
+  { owner = "Example Helper"; action = "ignore"; }
+];
+```
+
 ## Plugins
 
 The default package includes all plugins. The minimal package has no bar, default shortcuts, or plugin commands. Set `plugins = [ "Overview" "InputProfile" ];` to build with just those two.

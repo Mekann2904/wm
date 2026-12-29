@@ -194,12 +194,20 @@ private func clockSlotRules(_ test: inout SelfTest) {
 
 private func clockItemRules(_ test: inout SelfTest) {
     let item = ClockItem()
+    var extentChanges = 0
+    item.onExtentChanged = { extentChanges += 1 }
     let empty = item.extent == 0 && item.label == nil
     let label = "2026/08/27 13:05:07"
     item.label = label
+    let afterFirst = extentChanges
+    item.label = "2026/08/27 13:05:08"
     test.check(
         empty && item.extent == (ceil(ClockItem.textWidth(of: label)) + ClockStyle.labelGap * 2) * 2,
         "a clock item with no label takes no space, and its extent doubles the label's hit width"
+    )
+    test.check(
+        afterFirst == 1 && extentChanges == 1,
+        "a same-width second tick does not re-trigger bar relayout via onExtentChanged (changes \(extentChanges))"
     )
 }
 

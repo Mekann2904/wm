@@ -9,9 +9,12 @@ enum ClockStyle {
 
     static let statusFontSize: CGFloat = 10
 
-    static func statusFont() -> NSFont {
+    private static let cachedStatusFont: NSFont =
         NSFont(name: fontFamily, size: statusFontSize)
-            ?? .systemFont(ofSize: statusFontSize, weight: .semibold)
+            ?? .monospacedDigitSystemFont(ofSize: statusFontSize, weight: .semibold)
+
+    static func statusFont() -> NSFont {
+        cachedStatusFont
     }
 
     static func textColor(alpha: Double) -> NSColor {

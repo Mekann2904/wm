@@ -55,7 +55,6 @@ package final class BarController {
             self?.rebuildPanels()
         }
 
-        startWatch()
         installClickDismissMonitors()
     }
 
@@ -173,14 +172,23 @@ package final class BarController {
 
     package static let watchInterval: TimeInterval = 0.05
 
-    private func startWatch() {
-        watchTimer?.invalidate()
+    /// Starts the short-lived press/popup watch timer only while a popup is open or a mouse
+    /// button is held down, avoiding 20 Hz idle polling when the bar is at rest.
+    private func ensureWatchActive() {
+        guard watchTimer == nil else { return }
         let timer = Timer(timeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.stepWatch()
         }
+        timer.tolerance = 0.02
         watchTimer = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopWatchIfIdle(pressed: Bool, rightPressed: Bool) {
+        guard popup == nil, !pressed, !rightPressed else { return }
+        watchTimer?.invalidate()
+        watchTimer = nil
     }
 
     /// How many ticks built the press placements.
@@ -188,7 +196,14 @@ package final class BarController {
 
     private func stepWatch() {
         let buttons = NSEvent.pressedMouseButtons
-        stepWatch(pressed: buttons & (1 << 0) != 0, rightPressed: buttons & (1 << 1) != 0, at: NSEvent.mouseLocation)
+        let pressed = buttons & (1 << 0) != 0
+        let rightPressed = buttons & (1 << 1) != 0
+        stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+        if popup != nil || pressed || rightPressed {
+            ensureWatchActive()
+        } else {
+            stopWatchIfIdle(pressed: pressed, rightPressed: rightPressed)
+        }
     }
 
     /// One tick of the watch for the mouse buttons and the point given.
@@ -339,12 +354,15 @@ package final class BarController {
         panel.view.setBarItems(heading: headingItems, body: bodyItem, section: sectionItems)
         panel.orderFrontRegardless()
         popup = panel
+        ensureWatchActive()
     }
 
     private func closePopupKeepWatch() {
         popup?.view.removeBarItems()
         popup?.orderOut(nil)
         popup = nil
+        let buttons = NSEvent.pressedMouseButtons
+        stopWatchIfIdle(pressed: buttons & (1 << 0) != 0, rightPressed: buttons & (1 << 1) != 0)
     }
 
     private func closePopup() {
@@ -358,17 +376,55 @@ package final class BarController {
     /// optional, and `removeMonitor` let a boxed optional through without removing anything, so
     /// every popup left two monitors behind. (Dec 18)
     private func installClickDismissMonitors() {
-        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
-            self?.dismissPopupsForOutsideClick()
+        let mask: NSEvent.EventTypeMask = [
+            .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown,
+        ]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.handleMouseEvent(event)
         }) {
             clickMonitors.append(monitor)
         }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            self?.dismissPopupsForOutsideClick()
+            self?.handleMouseEvent(event)
             return event
         }) {
             clickMonitors.append(monitor)
+        }
+    }
+
+    private func handleMouseEvent(_ event: NSEvent) {
+        let buttons = NSEvent.pressedMouseButtons
+        var pressed = buttons & (1 << 0) != 0
+        var rightPressed = buttons & (1 << 1) != 0
+        switch event.type {
+        case .leftMouseDown:
+            pressed = true
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            ensureWatchActive()
+        case .rightMouseDown:
+            rightPressed = true
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            ensureWatchActive()
+        case .leftMouseUp:
+            pressed = false
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            if popup != nil || rightPressed {
+                ensureWatchActive()
+            } else {
+                stopWatchIfIdle(pressed: false, rightPressed: false)
+            }
+        case .rightMouseUp:
+            rightPressed = false
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            if popup != nil || pressed {
+                ensureWatchActive()
+            } else {
+                stopWatchIfIdle(pressed: false, rightPressed: false)
+            }
+        case .otherMouseDown:
+            dismissPopupsForOutsideClick()
+        default:
+            break
         }
     }
 

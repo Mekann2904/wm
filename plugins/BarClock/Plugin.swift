@@ -44,13 +44,16 @@ public final class Feature: BarPlugin {
     }
 
     private func refresh() {
+        let now = Date()
         clocks.removeAll { $0.item == nil }
-        calendars.removeAll { $0.item == nil }
         for box in clocks {
-            box.item?.refresh()
+            box.item?.refresh(now: now)
         }
-        for box in calendars {
-            box.item?.refresh()
+        if !calendars.isEmpty {
+            calendars.removeAll { $0.item == nil }
+            for box in calendars {
+                box.item?.refresh(now: now)
+            }
         }
     }
 
@@ -62,6 +65,7 @@ public final class Feature: BarPlugin {
             self?.refresh()
             self?.armNextTick()
         }
+        timer.tolerance = 0.08
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

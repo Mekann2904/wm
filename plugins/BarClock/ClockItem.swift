@@ -5,19 +5,36 @@ import WmCore
 final class ClockItem: NSView, BarItem {
     var onExtentChanged: (() -> Void)?
 
+    private var cachedExtent: CGFloat = 0
+    private var cachedSize: NSSize = .zero
+
     var label: String? {
         didSet {
             guard label != oldValue else { return }
-            let previous = frame
-            onExtentChanged?()
-            let region = ClockGeometry.dirtyRect(previous: previous, current: frame, bounds: superview?.bounds ?? frame)
-            superview?.setNeedsDisplay(region)
+            let previousExtent = cachedExtent
+            let newSize: NSSize
+            let newExtent: CGFloat
+            if let label {
+                newSize = (label as NSString).size(withAttributes: Self.textAttributes)
+                newExtent = ClockGeometry.slotWidth(textWidth: newSize.width)
+            } else {
+                newSize = .zero
+                newExtent = 0
+            }
+            cachedSize = newSize
+            cachedExtent = newExtent
+            if newExtent != previousExtent {
+                let previous = frame
+                onExtentChanged?()
+                let region = ClockGeometry.dirtyRect(previous: previous, current: frame, bounds: superview?.bounds ?? frame)
+                superview?.setNeedsDisplay(region)
+            }
             needsDisplay = true
         }
     }
 
     var extent: CGFloat {
-        label.map { ClockGeometry.slotWidth(textWidth: Self.textWidth(of: $0)) } ?? 0
+        cachedExtent
     }
 
     private var notchDepth: Double = 0
@@ -26,15 +43,13 @@ final class ClockItem: NSView, BarItem {
         (label as NSString).size(withAttributes: textAttributes).width
     }
 
-    private static var textAttributes: [NSAttributedString.Key: Any] {
-        [
-            .font: ClockStyle.statusFont(),
-            .foregroundColor: ClockStyle.textColor(alpha: ClockStyle.textAlpha),
-        ]
-    }
+    private static let textAttributes: [NSAttributedString.Key: Any] = [
+        .font: ClockStyle.statusFont(),
+        .foregroundColor: ClockStyle.textColor(alpha: ClockStyle.textAlpha),
+    ]
 
-    func refresh() {
-        label = ClockFormat.clock(Date())
+    func refresh(now: Date = Date()) {
+        label = ClockFormat.clock(now)
     }
 
     override func viewDidMoveToWindow() {
@@ -56,7 +71,7 @@ final class ClockItem: NSView, BarItem {
     override func draw(_ dirtyRect: NSRect) {
         guard let label else { return }
         let attributes = Self.textAttributes
-        let size = (label as NSString).size(withAttributes: attributes)
+        let size = cachedSize
         let topInset = ClockGeometry.textTopInset(
             barHeight: Double(bounds.height),
             textHeight: Double(ceil(size.height)),

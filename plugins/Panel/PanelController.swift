@@ -278,12 +278,20 @@ final class PanelController {
     }
 
     func panelClaimEligible(_ record: WindowRecord) -> Bool {
-        guard let monitor = panelDisplay(for: record) ?? panelMonitor() else { return false }
-        let titleMarked = panelSlot(for: record)
-            .map { !settings.apps[$0].titleContains.isEmpty } ?? false
+        guard let monitor = panelDisplay(for: record) ?? panelMonitor(),
+            let slot = panelSlot(for: record) else { return false }
+        let app = settings.apps[slot]
+        let titleMarked = !app.titleContains.isEmpty
+        let dock = panelFrame(for: monitor)
+        let parked = source.isParked(record.frame)
+        let atDock = Self.frameSitsAtDock(frame: record.frame, dock: dock)
+        // Single-instance apps can pass the launch title to ordinary windows on another Space.
+        if titleMarked, !app.launchArgument.isEmpty, !panelLaunchPending, panel?.open != true {
+            return (parked || atDock) && abs(record.frame.width - dock.width) <= 4
+        }
         return Self.panelBackgroundClaim(
-            parked: source.isParked(record.frame),
-            atDock: Self.frameSitsAtDock(frame: record.frame, dock: panelFrame(for: monitor)),
+            parked: parked,
+            atDock: atDock,
             titleMarked: titleMarked,
             launchPending: panelLaunchPending
         )
@@ -350,15 +358,15 @@ final class PanelController {
 
     func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition {
         if matchesPanelApp(record) {
-            let slotText = panelSlot(for: record).map(String.init) ?? "nil"
-            let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
-            let admitText = source.admits(record, on: panelMonitor(), locations: nil)
-            Trace.log(
-                "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
+            Trace.log({
+                let slotText = panelSlot(for: record).map(String.init) ?? "nil"
+                let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
+                let admitText = source.admits(record, on: panelMonitor(), locations: nil)
+                return "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
                     + " slot=\(slotText) launch=\(panelLaunchPending) open=\(panel?.open == true)"
                     + " canAdopt=\(canAdoptPanel(record)) claim=\(panelClaimEligible(record))"
                     + " admit=\(admitText) monitor=\(monitorText)"
-            )
+            }())
         }
         if canBackgroundAdoptPanel(record), let monitor = panelDisplay(for: record) ?? panelMonitor() {
             return .claim(monitor.id)

@@ -3689,6 +3689,24 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         "the scanned known-title window is written at its tiling slot"
     )
 
+    let (spaces, panels) = kernel()
+    spaces.activeSpaceID = 7
+    spaces.spaceOfDisplay = [monitor.id: 7]
+    let first: WindowId = 950_210, second: WindowId = 950_211
+    panels.panel = PanelState(windows: [:], selected: 0, open: true)
+    spaces.windowCreated(first, draft: draft(first, title: "overflow-panel"))
+    spaces.commitSpaceChange(to: 8, on: monitor.id)
+    spaces.windowCreated(second, draft: draft(second, title: "overflow-panel"))
+    spaces.settle()
+    test.check(spaces.tiledAssignment(of: second) != nil && !panels.isPanelWindow(second),
+               "a new terminal inheriting the panel title on Desktop 2 stays tiled")
+    spaces.commitSpaceChange(to: 7, on: monitor.id)
+    test.check(panels.isPanelWindow(first) && spaces.assignment(of: second) == nil,
+               "Desktop 1 retains its own panel without Desktop 2's terminal")
+    spaces.commitSpaceChange(to: 8, on: monitor.id)
+    test.check(spaces.tiledAssignment(of: second) != nil && !panels.isPanelWindow(second),
+               "returning to Desktop 2 restores the terminal as a tile")
+
     let (dockedFixture, dockedController) = kernel()
     dockedController.panel = PanelState(windows: [:], selected: 0, open: true)
     let dedicated: WindowId = 950_203

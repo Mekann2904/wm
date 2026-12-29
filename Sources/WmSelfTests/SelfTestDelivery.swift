@@ -316,12 +316,14 @@ extension SelfTest {
         var writes = 0
         var written: Box?
         var misses = 0
-        SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+        SelfTest.scriptedWriter(of: engine).write = { _, record, frame in
             let writtenID = record.windowID
-            guard writtenID == id, attribute == .position else { return true }
+            guard writtenID == id else { return true }
             writeLock.lock()
-            writes += 1
-            written = frame
+            if written != frame {
+                writes += 1
+                written = frame
+            }
             writeLock.unlock()
             return true
         }

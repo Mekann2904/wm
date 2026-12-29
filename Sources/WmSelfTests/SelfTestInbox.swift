@@ -156,6 +156,28 @@ extension SelfTest {
             "confirmed windowGone forgets the record and asks the watch to forget the window"
         )
 
+        // A background-verified destroy skips any synchronous WindowServer query on the main thread.
+        let platform = Self.scriptedPlatform(of: engine)
+        let originalInfo = platform.info
+        var mainInfoQueries = 0
+        platform.info = { id in
+            mainInfoQueries += 1
+            return originalInfo(id)
+        }
+        watch.deliver(.windowGoneVerified(idB, listedOwnerPID: pidB))
+        check(
+            engine.catalog.records[idB] != nil && mainInfoQueries == 0,
+            "verified windowGone with same listed owner keeps the record without querying WindowServer on main"
+        )
+        watch.deliver(.windowGoneVerified(idB, listedOwnerPID: nil))
+        check(
+            engine.catalog.records[idB] == nil && mainInfoQueries == 0,
+            "verified windowGone with absent window forgets the record without querying WindowServer on main"
+        )
+        platform.info = originalInfo
+        // Restore idB for the activity checks below.
+        watch.deliver(.created(idB, draft: world.draft(idB)))
+
         // Activity policy: window events stamp lastExternalActivityAt; session/lifecycle do not.
         engine.lastExternalActivityAt = nil
         watch.deliver(.screensDidSleep)
@@ -178,8 +200,13 @@ extension SelfTest {
         )
         watch.deliver(.titleChanged(idB))
         check(
+            engine.lastExternalActivityAt == nil,
+            "title changes alone do not stamp external activity or reset quiet-scan backoff"
+        )
+        watch.deliver(.moved(idB))
+        check(
             engine.lastExternalActivityAt != nil,
-            "window events stamp external window activity"
+            "window geometry events stamp external window activity"
         )
     }
 
@@ -523,11 +550,16 @@ extension SelfTest {
 
 extension SelfTest {
     mutating func aCreatedWindowIsAskedInOneMessage() {
-        // The classification of a created window read its role, its subrole and its title in three
-        // AX messages, one after the other; one message carries the role and the subrole, and a
-        // window that needs its title reads it in a second (Dec 18: 338 us in three messages
-        // against 235 us in one, measured on this machine's terminal).
+        // The classification of a created window reads its role, subrole and title in one AX
+        // message so both tiled windows (for immediate panel-title decisions) and dialogs avoid
+        // a second AX round trip, and skips the Window Server query when subrole is empty or
+        // unmanageable.
         #if DEBUG
+        let expectedAttributes = [
+            kAXRoleAttribute as String,
+            kAXSubroleAttribute as String,
+            kAXTitleAttribute as String,
+        ]
         var subrole = kAXStandardWindowSubrole as String
         var asks: [[String]] = []
         WindowClassification.axReader = { _, attributes in
@@ -546,11 +578,13 @@ extension SelfTest {
             WindowClassification.axReader = nil
             WindowClassification.windowIDReader = nil
         }
+        var windowServerQueries = 0
         func classify() -> WindowClassification.CreatedWindowOutcome {
             WindowClassification.classifyCreated(
                 AXUIElementCreateApplication(999_999),
                 windowInfo: { _ in
-                    (bounds: Box(x: 0, y: 0, width: 800, height: 600), ownerName: "app", layer: 0, ownerPID: 999_999)
+                    windowServerQueries += 1
+                    return (bounds: Box(x: 0, y: 0, width: 800, height: 600), ownerName: "app", layer: 0, ownerPID: 999_999)
                 }
             )
         }
@@ -558,25 +592,49 @@ extension SelfTest {
             check(false, "fixture: a standard window classifies as a draft")
             return
         }
-        check(tiled.windowID == 77, "fixture: the draft carries the id")
-        check(asks == [[kAXRoleAttribute as String, kAXSubroleAttribute as String]],
-              "a tiled window's element is asked once, for its role and subrole together (asks \(asks))")
+        check(tiled.windowID == 77 && tiled.title == "a title",
+              "fixture: the tiled draft carries the id and title from the single read")
+        check(asks == [expectedAttributes],
+              "a tiled window's element is asked once, for role, subrole and title together (asks \(asks))")
         asks = []
         subrole = kAXDialogSubrole as String
         guard case .draft(let dialog) = classify() else {
             check(false, "fixture: a dialog classifies as a draft")
             return
         }
-        check(dialog.title == "a title" && asks.count == 2 && asks.last == [kAXTitleAttribute as String],
-              "a window that needs its title reads it in a second message (asks \(asks))")
+        check(dialog.title == "a title" && asks == [expectedAttributes],
+              "a dialog also gets its title in the same single message (asks \(asks))")
+
+        windowServerQueries = 0
+        subrole = ""
+        if case .warmup = classify() {
+            check(windowServerQueries == 0,
+                  "an empty subrole returns warmup without querying the Window Server (queries \(windowServerQueries))")
+        } else {
+            check(false, "an empty subrole classifies as warmup")
+        }
+
+        windowServerQueries = 0
+        subrole = "AXUnknown"
+        if case .unmanaged = classify() {
+            check(windowServerQueries == 0,
+                  "a non-candidate subrole returns unmanaged without querying the Window Server (queries \(windowServerQueries))")
+        } else {
+            check(false, "a non-candidate subrole classifies as unmanaged")
+        }
         #endif
     }
 
     mutating func aLaunchProbeAsksEachWindowOnce() {
-        // The probe of a launching application read each window's role and subrole in two messages;
-        // one message carries both. The Window Server stays asked per window: its query costs 110
-        // to 180 us warm, and a listing of every window costs 3.8 to 4.6 ms (Dec 18).
+        // The probe of a launching application reads each window's role, subrole and title in one
+        // message. The Window Server stays asked per window: its query costs 110 to 180 us warm,
+        // and a listing of every window costs 3.8 to 4.6 ms (Dec 18).
         #if DEBUG
+        let expectedAttributes = [
+            kAXRoleAttribute as String,
+            kAXSubroleAttribute as String,
+            kAXTitleAttribute as String,
+        ]
         let pid: pid_t = 999_999
         var ids: [WindowId] = [77, 78]
         var asks: [[String]] = []
@@ -586,6 +644,7 @@ extension SelfTest {
                 switch attribute {
                 case (kAXRoleAttribute): kAXWindowRole as String
                 case (kAXSubroleAttribute): kAXStandardWindowSubrole as String
+                case (kAXTitleAttribute): "launched"
                 default: nil
                 }
             }
@@ -603,9 +662,137 @@ extension SelfTest {
         DarwinPlatform().launchedWindows(ofApplication: pid) { _ in answered = true }
         Self.pumpRunLoop(5) { answered }
         check(answered, "the probe answers")
-        check(asks == [[kAXRoleAttribute as String, kAXSubroleAttribute as String],
-                       [kAXRoleAttribute as String, kAXSubroleAttribute as String]],
-              "each window's element is asked once, for its role and subrole together (asks \(asks))")
+        check(asks == [expectedAttributes, expectedAttributes],
+              "each window's element is asked once, for role, subrole and title together (asks \(asks))")
         #endif
+    }
+
+    mutating func newWindowOpeningOptimizations() {
+        // 1. positionBeforeSize prevents AppKit bottom/right clamping when growing into a tile.
+        let workArea = Box(x: 0, y: 57, width: 2560, height: 1607)
+        check(
+            FrameApplier.positionBeforeSize(
+                reference: Box(x: 400, y: 178, width: 800, height: 600),
+                target: Box(x: 1284, y: 65, width: 1268, height: 1591),
+                workArea: workArea
+            ),
+            "opening a mid-screen window into a full-height tile writes position before size"
+        )
+        check(
+            FrameApplier.positionBeforeSize(
+                reference: Box(x: 1284, y: 65, width: 1268, height: 1591),
+                target: Box(x: 8, y: 65, width: 2544, height: 1591),
+                workArea: workArea
+            ),
+            "expanding a right-column window to full width writes position before size"
+        )
+        check(
+            FrameApplier.positionBeforeSize(
+                reference: Box(x: 8, y: 865, width: 1268, height: 791),
+                target: Box(x: 8, y: 65, width: 1268, height: 1591),
+                workArea: workArea
+            ),
+            "expanding a bottom-half window to full height writes position before size"
+        )
+        check(
+            !FrameApplier.positionBeforeSize(
+                reference: Box(x: 8, y: 65, width: 2544, height: 1591),
+                target: Box(x: 1284, y: 65, width: 1268, height: 1591),
+                workArea: workArea
+            ),
+            "shrinking a full-width window into the right column keeps size before position"
+        )
+        check(
+            !FrameApplier.positionBeforeSize(
+                reference: Box(x: 100, y: 100, width: 800, height: 600),
+                target: Box(x: 200, y: 200, width: 800, height: 600),
+                workArea: workArea
+            ),
+            "a pure move without a size change needs no position-first override"
+        )
+
+        // 2. A titled draft bypasses regionHold and queues no extra platform.title read,
+        //    and a duplicate created event for an already-adopted window arms no second reassert.
+        let monitor = Self.isolatedDisplay(982, x: 100_000)
+        var config = Config()
+        config.border.cornerRadiusOverrides = ["com.example.FastApp": 6]
+        let deadlines = RecordingDeadlines()
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor], deadlines: deadlines.scheduler)
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
+        Self.scriptedRegion(of: engine).waitsForTitles = true
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        let titleReads = SelfTestCounter()
+        platform.title = { _ in
+            titleReads.next()
+            return "late"
+        }
+        var cornerQueries = 0
+        platform.radius = { _ in
+            cornerQueries += 1
+            return 14
+        }
+        let pid: pid_t = 998_820
+        let id = WindowId(998_821)
+        let draft = NewWindowDraft(
+            windowID: id, pid: pid, ownerName: "FastApp", title: "Ready Title",
+            classification: .tiled,
+            frame: Box(x: monitor.frame.x + 200, y: 150, width: 400, height: 300),
+            bundleIdentifier: "com.example.FastApp"
+        )
+        engine.windowCreated(id, draft: draft)
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(
+            !engine.regionHolds(id) && engine.assignment(of: id) != nil,
+            "a created draft carrying its title places immediately without a region hold"
+        )
+        check(
+            titleReads.value == 0,
+            "a created draft carrying its title triggers no follow-up title IPC (reads \(titleReads.value))"
+        )
+        check(
+            deadlines.armedDelays == [0.6],
+            "the first adoption arms one 0.6 s reassert (armed \(deadlines.armedDelays))"
+        )
+        engine.windowCreated(id, draft: draft)
+        check(
+            deadlines.armedDelays == [0.6],
+            "a duplicate created event for an adopted window arms no second reassert (armed \(deadlines.armedDelays))"
+        )
+        check(
+            engine.cornerRadius(for: id) == 6 && cornerQueries == 0,
+            "a configured bundle-id corner-radius override skips the window-server corner query (queries \(cornerQueries))"
+        )
+
+        // 3. Simultaneous focused + mainChanged for an unknown window deduplicates adoptMissedWindow.
+        let missedID = WindowId(998_822)
+        let missedPID: pid_t = 998_825
+        let launchQueries = SelfTestCounter()
+        let probeStarted = DispatchSemaphore(value: 0)
+        let probeRelease = DispatchSemaphore(value: 0)
+        platform.launchedWindows = { asked in
+            if asked == missedPID {
+                launchQueries.next()
+                probeStarted.signal()
+                probeRelease.wait()
+            }
+            return LaunchScanResult(drafts: [], needsAnotherProbe: false)
+        }
+        engine.tell(.focused(missedID, missedPID))
+        check(probeStarted.wait(timeout: .now() + 2) == .success, "first unknown focus starts missed-window probe")
+        engine.tell(.mainChanged(missedID, missedPID))
+        probeRelease.signal()
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(
+            launchQueries.value == 1,
+            "concurrent focused and mainChanged for an unknown window coalesce to one missed-window probe (queries \(launchQueries.value))"
+        )
+        engine.focusController.cancelPendingFocus()
+        engine.applier.forget(pid: pid)
+        ApplicationLane.retire(pid: pid)
+        ApplicationLane.retire(pid: missedPID)
     }
 }

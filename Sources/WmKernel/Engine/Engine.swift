@@ -26,6 +26,7 @@ package final class Engine {
     var contextGenerations: [MonitorId: UInt64] = [:]
     var spaceTrackingStarted = false
     package var spaceChangeConfirmTimer: Timer?
+    var listedSpaceIDs: Set<Int> = []
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     package var suspendedDisplays = SuspendedDisplays()
     package let parker = Parker()
@@ -72,6 +73,7 @@ package final class Engine {
     package var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
 
     package var titleReads: [WindowId: TitleRead] = [:]
+    var pendingMissedAdoptions: Set<WindowId> = []
     var reconcile = ReconcileCoalescer()
     /// The kernel's answers to the owner of its region.
     package lazy var regionSource = KernelRegionSource(engine: self)
@@ -260,15 +262,26 @@ package final class Engine {
             }
             lastLayoutBoxOwners[monitor.id] = published
         }
+        var changed = !sameKeys
+        if sameKeys {
+            for (id, box) in boxes {
+                if lastLayoutBoxes[id] != box {
+                    changed = true
+                    break
+                }
+            }
+        }
         if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
-            lastLayoutBoxes = boxes
+            if changed { lastLayoutBoxes = boxes }
         } else {
             for (id, box) in boxes {
                 lastLayoutBoxes[id] = box
             }
         }
-        layoutGeneration &+= 1
-        noteDecoration(.changed)
+        if changed {
+            layoutGeneration &+= 1
+            noteDecoration(.changed)
+        }
     }
 
     func discardPublishedBoxes(on monitor: MonitorId) {
@@ -304,6 +317,15 @@ package final class Engine {
     }
     package var deferred = DeferredIntake()
     var floaterRaiseCoalescer = StackingPass.Coalescer()
+    /// Whether an untracked system prompt window may currently sit at layer 0 on screen.
+    /// Cleared after a clean stacking pass finds none, and re-armed on launches, unknown
+    /// activations, creations, wakes, or Space switches so tiled focuses with no floaters
+    /// skip unnecessary `onScreenWindowList()` WindowServer stalls.
+    package var mayHaveUnownedSystemPrompt = true
+    /// True while `fullReconcileBody` is running `region.settle` right after a fresh catalog scan,
+    /// allowing `KernelRegionSource.windowServerFrames` to reuse the fresh scan's window list
+    /// instead of issuing a duplicate main-thread `CGWindowListCopyWindowInfo` call.
+    var settleUsesFreshCatalogScan = false
     package var displayWork: [MonitorId: DisplayWork] = [:]
     package var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
     #if DEBUG
@@ -337,6 +359,7 @@ package final class Engine {
     package var lastExternalActivityAt: CFAbsoluteTime?
     package var sessionSuspended = false
     var observationAttached = false
+    var lastObservedCatalogVersion: UInt64 = .max
 
     /// `ports` answer for the machine. `uptime` and `deadlines` are the clock and the timer of the
     /// transition deadlines; a suite moves the first by hand and records the second. `laneClock` is
@@ -415,7 +438,10 @@ package final class Engine {
 
         let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.observeSpaceTopology()
+            Trace.Metrics.flushIfDue()
+            if !self.sessionSuspended {
+                self.observeSpaceTopology()
+            }
             guard !self.slideInFlight else {
                 self.reconcileQuietTicks = 0
                 return
@@ -431,6 +457,7 @@ package final class Engine {
             }
             self.reconcileScanTick()
         }
+        timer.tolerance = 0.25
         reconcileTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         return true
@@ -578,18 +605,7 @@ package final class Engine {
             : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
         let rowGapFraction = area.height > 0 ? gap / area.height : 0
         if state.pageGroups.isEmpty {
-            var hasFixedSize = false
-            if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
-                outer: for ids in state.columns {
-                    for id in ids {
-                        if catalog.records[id]?.isFixedSize == true {
-                            hasFixedSize = true
-                            break outer
-                        }
-                    }
-                }
-            }
-            if !hasFixedSize {
+            if area.width <= 0 || area.height <= 0 || !catalog.hasSizeConstraints(in: state.columns) {
                 var result = Geometry()
                 var totalWindows = 0
                 for column in state.columns { totalWindows += column.count }
@@ -633,9 +649,9 @@ package final class Engine {
             for (column, ids) in state.columns.enumerated() {
                 var minimumHeights: [Int: Double] = [:]
                 for (row, id) in ids.enumerated() {
-                    guard let record = catalog.records[id], record.isFixedSize else { continue }
-                    minimumWidths[column] = max(minimumWidths[column] ?? 0, record.frame.width / area.width)
-                    minimumHeights[row] = record.frame.height / area.height
+                    guard let minimum = catalog.records[id]?.minimumSize else { continue }
+                    minimumWidths[column] = max(minimumWidths[column] ?? 0, minimum.width / area.width)
+                    minimumHeights[row] = minimum.height / area.height
                 }
                 if !minimumHeights.isEmpty {
                     Self.reserveFixedSizes(&heights[column], minimum: minimumHeights, extent: area.height)
@@ -736,18 +752,7 @@ package final class Engine {
                 workspace.state.viewport = Model.clampViewport(workspace.state.viewport, 0, area.width)
                 usedFastPath = true
             } else {
-                var hasFixedSize = false
-                if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
-                    outer: for ids in columns {
-                        for id in ids {
-                            if catalog.records[id]?.isFixedSize == true {
-                                hasFixedSize = true
-                                break outer
-                            }
-                        }
-                    }
-                }
-                if !hasFixedSize {
+                if area.width <= 0 || area.height <= 0 || !catalog.hasSizeConstraints(in: columns) {
                     #if DEBUG
                     layoutWalks += 1
                     #endif
@@ -973,6 +978,7 @@ package final class Engine {
         region.windowForgotten(id)
         endRegionHold(id)
         deferred.adoptions.removeAll { $0 == id }
+        pendingMissedAdoptions.remove(id)
         titleReads.removeValue(forKey: id)
         nativeFullscreenProbes.remove(id)
         forgetWindowRecord(id)

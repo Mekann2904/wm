@@ -34,7 +34,10 @@ package final class DarwinPlatform: PlatformPort {
         var scan = listing.scan
         var addedCount = 0
         var walked = 0
-        for (pid, entries) in listing.added.sorted(by: { $0.key < $1.key }) {
+        var toWalk: [(pid: pid_t, entries: [CGWindowSnapshot], ids: Set<WindowId>)] = []
+        let sortedAdded = listing.added.sorted(by: { $0.key < $1.key })
+        toWalk.reserveCapacity(sortedAdded.count)
+        for (pid, entries) in sortedAdded {
             let ids = Set(entries.map(\.id))
             addedCount += ids.count
             if WindowClassification.isUnmanagedProcess(pid: pid) {
@@ -43,11 +46,28 @@ package final class DarwinPlatform: PlatformPort {
                 }
                 continue
             }
-            walked += 1
+            toWalk.append((pid: pid, entries: entries, ids: ids))
+        }
+        walked = toWalk.count
+
+        struct WalkOutcome {
+            var discovered: [WindowRecord] = []
+            var seen: [WindowId] = []
+            var remembered: [(WindowId, RememberedSurface.Cause)] = []
+        }
+
+        let layers = listing.layers
+        let scanAttributes = Self.scanAttributes
+        func walkProcess(_ item: (pid: pid_t, entries: [CGWindowSnapshot], ids: Set<WindowId>)) -> WalkOutcome {
+            let pid = item.pid
+            let entries = item.entries
+            let ids = item.ids
+            var outcome = WalkOutcome()
             var boundsFallback: [WindowId: Box] = [:]
             for entry in entries {
                 if let bounds = entry.bounds { boundsFallback[entry.id] = bounds }
             }
+            let steam = WindowClassification.wineProcess(pid: pid) == .steam
             let appElement = WindowElements.applicationElement(pid: pid)
             var windowsRef: CFTypeRef?
             let axWindows: [AXUIElement]
@@ -61,7 +81,6 @@ package final class DarwinPlatform: PlatformPort {
             let owner = entries.first?.ownerName
                 ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
                 ?? "pid \(pid)"
-            let scanAttributes = Self.scanAttributes
             var resolved = Set<WindowId>()
             for element in axWindows {
                 guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
@@ -73,25 +92,30 @@ package final class DarwinPlatform: PlatformPort {
                     ? (rawValues as? [AnyObject])
                     : nil
                 let role = (values.flatMap { $0.count > 0 ? $0[0] as? String : nil }) ?? ""
-                let subrole = (values.flatMap { $0.count > 1 ? $0[1] as? String : nil }) ?? ""
+                let rawSubrole = (values.flatMap { $0.count > 1 ? $0[1] as? String : nil }) ?? ""
                 let title = (values.flatMap { $0.count > 2 ? $0[2] as? String : nil }) ?? ""
+                let subrole = WindowClassification.layoutSubrole(rawSubrole, title: title, steam: steam)
                 let isNativeFullscreen = (values.flatMap { $0.count > 3 ? $0[3] as? Bool : nil }) == true
                 let bounds = boundsFallback[id]
                 guard !WindowClassification.isNonWindowRole(role) else {
-                    remember(id, pid: pid, now: observedAt, cause: .nonWindowRole(role))
+                    outcome.remembered.append((id, steam ? .awaitingAX : .nonWindowRole(role)))
                     continue
                 }
                 guard WindowClassification.creationReadiness(subrole: subrole, frame: bounds) else {
-                    remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
+                    outcome.remembered.append((id, .awaitingAX))
+                    continue
+                }
+                if steam && !WindowClassification.canManageSteamWindow(element, subrole: subrole) {
+                    outcome.remembered.append((id, .awaitingAX))
                     continue
                 }
                 var classification = WindowClassification.classify(
-                    subrole: subrole, layer: listing.layers[id] ?? 0, bounds: bounds, element: element)
+                    subrole: subrole, layer: layers[id] ?? 0, bounds: bounds, element: element)
                 Trace.log(
-                    "scan classify id=\(id) pid=\(pid) owner=\(owner) subrole=\(subrole) layer=\(listing.layers[id] ?? 0) -> \(classification)"
+                    "scan classify id=\(id) pid=\(pid) owner=\(owner) subrole=\(subrole) layer=\(layers[id] ?? 0) -> \(classification)"
                 )
                 guard classification != .unmanaged else {
-                    remember(id, pid: pid, now: observedAt, cause: .unclassifiableSubrole(subrole))
+                    outcome.remembered.append((id, .unclassifiableSubrole(subrole)))
                     continue
                 }
                 if classification == .tiled, floating.contains(id) {
@@ -106,14 +130,51 @@ package final class DarwinPlatform: PlatformPort {
                     classification: classification,
                     frame: bounds ?? Box(),
                     isNativeFullscreen: isNativeFullscreen,
-                    isFixedSize: classification == .tiled && WindowClassification.isFixedSize(element)
+                    sizing: classification == .tiled ? WindowClassification.sizing(element, steam: steam, title: title) : .standard
                 )
-                scan.discovered.append(record)
+                outcome.discovered.append(record)
+                outcome.seen.append(id)
+            }
+            for id in ids.subtracting(resolved) {
+                outcome.remembered.append((id, .awaitingAX))
+            }
+            return outcome
+        }
+
+        if toWalk.count == 1 {
+            let item = toWalk[0]
+            let outcome = walkProcess(item)
+            for record in outcome.discovered { scan.discovered.append(record) }
+            for id in outcome.seen {
                 scan.seen.insert(id)
                 surfaces[id] = nil
             }
-            for id in ids.subtracting(resolved) {
-                remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
+            for (id, cause) in outcome.remembered {
+                remember(id, pid: item.pid, now: observedAt, cause: cause)
+            }
+        } else if toWalk.count > 1 {
+            // Walk distinct processes in parallel so cold scans and periodic re-probes do not
+            // serialize 20x per-process AX timeouts on the scan queue.
+            let results = UnsafeMutablePointer<WalkOutcome?>.allocate(capacity: toWalk.count)
+            results.initialize(repeating: nil, count: toWalk.count)
+            defer {
+                results.deinitialize(count: toWalk.count)
+                results.deallocate()
+            }
+            DispatchQueue.concurrentPerform(iterations: toWalk.count) { index in
+                results[index] = walkProcess(toWalk[index])
+            }
+            for index in 0..<toWalk.count {
+                guard let outcome = results[index] else { continue }
+                let pid = toWalk[index].pid
+                for record in outcome.discovered { scan.discovered.append(record) }
+                for id in outcome.seen {
+                    scan.seen.insert(id)
+                    surfaces[id] = nil
+                }
+                for (id, cause) in outcome.remembered {
+                    remember(id, pid: pid, now: observedAt, cause: cause)
+                }
             }
         }
 
@@ -220,69 +281,21 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package func onScreenWindowList() -> [CGWindowSnapshot]? {
-        AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        AXKernel.cachedOnScreenWindowList(caller: #function)
     }
 
-    private static let dictTypeID = CFDictionaryGetTypeID()
-    private static let numberTypeID = CFNumberGetTypeID()
-
     package func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
-        guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
-        let count = CFArrayGetCount(raw)
+        guard let windows = AXKernel.cachedOnScreenWindowList(caller: #function) else { return [] }
         var result: [ScreenSurface] = []
-        result.reserveCapacity(count)
-        let dictTypeID = Self.dictTypeID
-        let numberTypeID = Self.numberTypeID
-        let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
-        let pidKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
-        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
-        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
-        for index in 0..<count {
-            guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
-            let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
-            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
-            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
-
-            guard let idPtr = CFDictionaryGetValue(dict, numberKey) else { continue }
-            let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
-            guard CFGetTypeID(idRef) == numberTypeID else { continue }
-            var idVal: Int64 = 0
-            guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &idVal), idVal > 0 else { continue }
-
-            guard let boundsPtr = CFDictionaryGetValue(dict, boundsKey) else { continue }
-            let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
-            guard CFGetTypeID(boundsRef) == dictTypeID else { continue }
-            var rect = CGRect.zero
-            guard CGRectMakeWithDictionaryRepresentation(unsafeBitCast(boundsRef, to: CFDictionary.self), &rect) else { continue }
-
-            var pidVal: Int32 = 0
-            if let pidPtr = CFDictionaryGetValue(dict, pidKey) {
-                let pidRef = Unmanaged<CFTypeRef>.fromOpaque(pidPtr).takeUnretainedValue()
-                if CFGetTypeID(pidRef) == numberTypeID {
-                    _ = CFNumberGetValue(unsafeBitCast(pidRef, to: CFNumber.self), .sInt32Type, &pidVal)
-                }
-            }
-            guard pidVal >= 0 else { continue }
-
-            var layerVal: Int64 = 0
-            if let layerPtr = CFDictionaryGetValue(dict, layerKey) {
-                let layerRef = Unmanaged<CFTypeRef>.fromOpaque(layerPtr).takeUnretainedValue()
-                if CFGetTypeID(layerRef) == numberTypeID {
-                    _ = CFNumberGetValue(unsafeBitCast(layerRef, to: CFNumber.self), .sInt64Type, &layerVal)
-                }
-            }
-
+        result.reserveCapacity(windows.count)
+        for window in windows {
+            guard let bounds = window.bounds, window.pid >= 0 else { continue }
             result.append(
                 ScreenSurface(
-                    id: WindowId(idVal),
-                    pid: Int(pidVal),
-                    layer: Int(layerVal),
-                    frame: Box(
-                        x: Double(rect.origin.x),
-                        y: Double(rect.origin.y),
-                        width: Double(rect.size.width),
-                        height: Double(rect.size.height)
-                    )
+                    id: window.id,
+                    pid: Int(window.pid),
+                    layer: window.layer,
+                    frame: bounds
                 )
             )
         }

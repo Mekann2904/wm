@@ -109,15 +109,30 @@ extension Engine {
             return false
         }
         let frame = record.writableFrame(frame)
+        let previous = lastApplied[id] ?? record.frame
         lastApplied[id] = frame
         let parked = knownParked ?? parker.isParked(frame, monitors: store.monitors)
+        let anchoredRight = region.regionWindow(id)
+        let moveFirst: Bool
+        if forceSize && parked {
+            moveFirst = true
+        } else if !parked, !anchoredRight,
+            let monitorID = monitor, let workArea = store.monitor(with: monitorID)?.workArea,
+            !parker.isParked(previous, monitors: store.monitors)
+        {
+            moveFirst = FrameApplier.positionBeforeSize(
+                reference: previous, target: frame, workArea: workArea
+            )
+        } else {
+            moveFirst = false
+        }
         applier.enqueue(
             record,
             frame: frame,
             verifiable: !parked,
-            anchoredRight: region.regionWindow(id),
+            anchoredRight: anchoredRight,
             forceSize: forceSize,
-            positionFirst: forceSize && parked,
+            positionFirst: moveFirst,
             operation: operation
         )
         return true

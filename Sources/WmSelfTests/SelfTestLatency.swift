@@ -456,8 +456,16 @@ extension SelfTest {
         config.visibleColumns = 3
         let engine = Self.engineFixture(monitors: [monitor], config: config)
         let native = Box(x: 830, y: 531, width: 899, height: 659)
+        let constrained = WindowRecord(windowID: 15, pid: -1, ownerName: "bounded", title: "",
+                                       classification: .tiled, frame: native,
+                                       sizing: .minimum(CGSize(width: 1010, height: 600)))
+        engine.catalog.register(constrained)
+        let bounded = engine.layoutGeometry(WorkspaceState(columns: [[11], [12], [15]], focused: 15), monitor: monitor)
+        check(bounded.boxes[15]?.width == 1010 && (bounded.boxes[15]?.height ?? 0) > 600,
+              "a resizable client reserves its minimum width but grows to the available height")
+        engine.catalog.forget(15)
         let fixed = WindowRecord(windowID: 13, pid: -1, ownerName: "fixed", title: "",
-                                 classification: .tiled, frame: native, isFixedSize: true)
+                                 classification: .tiled, frame: native, sizing: .fixed)
         engine.catalog.register(fixed)
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.state = WorkspaceState(columns: [[11], [12], [13]], focused: 13)
@@ -487,7 +495,7 @@ extension SelfTest {
 
         workspace.state = WorkspaceState()
         let chosen = WindowRecord(windowID: 14, pid: -1, ownerName: "chosen", title: "",
-                                  classification: .tiled, frame: native, isFixedSize: true)
+                                  classification: .tiled, frame: native, sizing: .fixed)
         engine.catalog.register(chosen)
         workspace.floating = [13: native, 14: native]
         engine.deferred.tilingModeRestores = [13: .writeFailureFloating, 14: .userFloating]
@@ -512,7 +520,7 @@ extension SelfTest {
             let record = WindowRecord(
                 windowID: id, pid: 996_001, ownerName: "fixed", title: "",
                 classification: .tiled, frame: Box(x: monitor.frame.x + 100, y: 100, width: 300, height: 300),
-                createdAt: createdAt, isFixedSize: fixed)
+                createdAt: createdAt, sizing: fixed ? .fixed : .standard)
             record.offScreen = false
             record.spaceID = 7
             engine.catalog.register(record)
@@ -557,6 +565,22 @@ extension SelfTest {
         check(
             finished.wait(timeout: .now() + 2) == .success,
             "fixed-size drag: the held frame observation returns once released"
+        )
+        // When AX reports the frame directly, frame observation skips `windowServerInfo` altogether.
+        let axDone = DispatchSemaphore(value: 0)
+        var serverQueries = 0
+        platform.info = { _ in
+            serverQueries += 1
+            return nil
+        }
+        platform.reportedFrame = { rec in
+            if rec.windowID == other { axDone.signal() }
+            return Box(x: monitor.frame.x + 250, y: 120, width: 300, height: 300)
+        }
+        engine.tell(.moved(other))
+        check(
+            axDone.wait(timeout: .now() + 2) == .success && serverQueries == 0,
+            "frame observation prefers AX reportedFrame over WindowServer info (server queries \(serverQueries))"
         )
         engine.changes.cancelContext(on: monitor.id)
         Self.drainMainQueue()
@@ -689,6 +713,20 @@ extension SelfTest {
             maximizedApply
                 && maximizeOrder == [.size, .position],
             "maximize keeps the resize-first default (grows rightward from the dock)"
+        )
+
+        var sizeOnlyOrder: [WriteAttribute] = []
+        let sizeOnlyApplied = FrameApplier.applyNow(
+            record,
+            Box(x: 10, y: 48, width: 1200, height: 1054),
+            previous: Box(x: 10, y: 48, width: 843, height: 1054)
+        ) { attribute, _ in
+            sizeOnlyOrder.append(attribute)
+            return true
+        }
+        check(
+            sizeOnlyApplied && sizeOnlyOrder == [.size],
+            "same-origin resize skips redundant AXPosition write (got \(sizeOnlyOrder))"
         )
 
         let fullWidth = Box(x: 10, y: 48, width: 1690, height: 1054)

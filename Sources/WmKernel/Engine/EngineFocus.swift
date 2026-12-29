@@ -117,6 +117,11 @@ extension Engine {
             followMouseProbe = target == nil ? (point, key) : nil
             return bail(boxes.isEmpty ? "no-boxes" : "no-target")
         }
+        // When a focus/activation for `target` is already in flight or just issued, skip
+        // duplicate follow-mouse focus until RunningBoard activation settles.
+        if target == focusedWindowID, focusController.isFocusPendingOrRecent(for: target) {
+            return bail("focus-in-flight")
+        }
         if followMouseBlocked(point: point, target: target, key: key) { return bail("popup-blocked") }
         Trace.log("follow-mouse focus id=\(target) point=(\(Int(point.x)),\(Int(point.y)))")
         followMouseBails.reset()
@@ -434,11 +439,12 @@ extension Engine {
             let refusal = windowRefusal(record, on: monitor) { return commandOutcome(refusal) }
         let monitorID = location?.monitor ?? spaceMonitor(for: record)?.id
         if let monitorID { noteInput(on: monitorID) }
+        let previousFocused = focusedWindowID
         focusedWindowID = target
         if let location, let context = workspaceContext(monitorID: location.monitor, index: location.index) {
             context.workspace.state.focused = target
         }
-        focusArbiter.focus(record, location: location, monitorID: monitorID)
+        focusArbiter.focus(record, location: location, monitorID: monitorID, previousFocused: previousFocused)
         return .applied
     }
 

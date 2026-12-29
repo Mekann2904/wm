@@ -57,6 +57,11 @@ package final class WindowObserver: WindowWatch {
     private static let probeQueue = DispatchQueue(
         label: "wm.window-probe", qos: .userInteractive
     )
+    /// Concurrent queue for per-window WindowServer info lookups during window creation, keeping
+    /// occasional 500 ms WindowServer fence stalls off the application's serial AX lane.
+    private static let windowInfoQueue = DispatchQueue(
+        label: "wm.window-info", qos: .userInteractive, attributes: .concurrent
+    )
 
     package init() {}
 
@@ -233,6 +238,12 @@ package final class WindowObserver: WindowWatch {
         registrationNextAttemptAt.removeAll()
         windowRegistrationFailures.removeAll()
         windowRegistrationNextAttemptAt.removeAll()
+        creationCacheLock.lock()
+        recentCreated.removeAll()
+        recentUnmanaged.removeAll()
+        creationCacheLock.unlock()
+        WindowClassification.clearProcessCache()
+        DarwinWindowWriter.clearMainFallbackCache()
         inbox = nil
     }
 
@@ -264,6 +275,7 @@ package final class WindowObserver: WindowWatch {
                 queue: .main
             ) { [weak self] _ in
                 DarwinPlatform.invalidateSessionMemo()
+                AXKernel.invalidateOnScreenWindowListCache()
                 self?.emit(event)
             })
         }
@@ -273,6 +285,7 @@ package final class WindowObserver: WindowWatch {
             queue: .main
         ) { [weak self] _ in
             SpaceSight.invalidateSnapshotMemo()
+            AXKernel.invalidateOnScreenWindowListCache()
             self?.emit(.activeSpaceDidChange)
         })
         appObservers.append(NotificationCenter.default.addObserver(
@@ -280,6 +293,7 @@ package final class WindowObserver: WindowWatch {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            AXKernel.invalidateOnScreenWindowListCache()
             self?.emit(.screensDidChange)
         })
     }
@@ -367,6 +381,12 @@ package final class WindowObserver: WindowWatch {
         forgottenPids.insert(pid)
         destroyTimersLock.unlock()
         WindowElements.shared.forget(pid: pid)
+        WindowClassification.forgetProcess(pid: pid)
+        DarwinWindowWriter.forgetProcess(pid: pid)
+        creationCacheLock.lock()
+        if !recentCreated.isEmpty { recentCreated = recentCreated.filter { $0.value.pid != pid } }
+        if !recentUnmanaged.isEmpty { recentUnmanaged = recentUnmanaged.filter { $0.value.pid != pid } }
+        creationCacheLock.unlock()
         pendingAppPids.remove(pid)
         appObservedKinds[pid] = nil
         registrationFailures[pid] = nil
@@ -475,30 +495,88 @@ package final class WindowObserver: WindowWatch {
         observed.subtracting(running).subtracting([getpid()])
     }
 
+    /// Filters `observed` down to PIDs that are no longer alive according to `isAlive`, never
+    /// including our own process. Checking only our observed PIDs (typically 5-20) via `kill(pid, 0)`
+    /// avoids a ~10 ms synchronous `NSWorkspace.shared.runningApplications` LaunchServices IPC on
+    /// the main thread during every reconcile.
+    package static func deadObservedApplications(
+        observed: Set<pid_t>,
+        isAlive: (pid_t) -> Bool
+    ) -> Set<pid_t> {
+        let own = getpid()
+        var dead: Set<pid_t> = []
+        for pid in observed where pid != own {
+            if !isAlive(pid) { dead.insert(pid) }
+        }
+        return dead
+    }
+
+    package static func isProcessAlive(_ pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
+        if Darwin.kill(pid, 0) == 0 { return true }
+        return errno == EPERM
+    }
+
     private func forgetDeadApplications() {
-        let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-        for pid in Self.deadObservedApplications(observed: Set(observers.keys), running: running) {
+        guard !observers.isEmpty else { return }
+        for pid in Self.deadObservedApplications(observed: Set(observers.keys), isAlive: Self.isProcessAlive) {
             forgetApp(pid: pid)
         }
     }
 
-    /// Dead applications are forgotten at most this often: an observe-known pass asks once per
-    /// application, and each ask read the running-application list again (0.03 ms a read, 84
-    /// applications here). (Dec 18)
-    private static let pruneInterval: CFTimeInterval = 1
+    /// Dead applications are forgotten at most this often; normal applications already report
+    /// termination immediately via `didTerminateApplicationNotification`, so this sweep only reaps
+    /// agent-policy processes that exit silently.
+    private static let pruneInterval: CFTimeInterval = 10
     private var lastPruneAt: CFTimeInterval = 0
 
+    package func needsObservationSweep(at now: CFAbsoluteTime) -> Bool {
+        if !observers.isEmpty && now - lastPruneAt >= Self.pruneInterval {
+            return true
+        }
+        for pid in observers.keys {
+            if (appObservedKinds[pid]?.count ?? 0) < Self.appNotificationNames.count,
+                !pendingAppPids.contains(pid),
+                now >= (registrationNextAttemptAt[pid] ?? 0)
+            {
+                return true
+            }
+        }
+        for id in observedWindowPids.keys {
+            if (observedWindowKinds[id]?.count ?? 0) < Self.windowNotificationNames.count,
+                !pendingWindowIds.contains(id),
+                now >= (windowRegistrationNextAttemptAt[id] ?? 0)
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func isRegistrationActive(pid: pid_t) -> Bool {
+        destroyTimersLock.lock()
+        let active = !stopped && !forgottenPids.contains(pid)
+        destroyTimersLock.unlock()
+        return active
+    }
+
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        let t0 = CFAbsoluteTimeGetCurrent()
         destroyTimersLock.lock()
         forgottenPids.remove(pid)
         destroyTimersLock.unlock()
-        let now = CFAbsoluteTimeGetCurrent()
-        if now - lastPruneAt >= Self.pruneInterval {
-            lastPruneAt = now
+        if t0 - lastPruneAt >= Self.pruneInterval {
+            lastPruneAt = t0
             forgetDeadApplications()
         }
+        let tPrune = CFAbsoluteTimeGetCurrent()
         guard !windowIDs.isEmpty else { return }
-        ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
+        let appAlreadyComplete = observers[pid] != nil
+            && (appObservedKinds[pid]?.count ?? 0) == Self.appNotificationNames.count
+        if !appAlreadyComplete {
+            ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
+        }
+        let tApp = CFAbsoluteTimeGetCurrent()
         guard let observer = observers[pid] else { return }
 
         for id in windowIDs {
@@ -506,15 +584,16 @@ package final class WindowObserver: WindowWatch {
             if registered.count == Self.windowNotificationNames.count { continue }
             let missing = Self.windowNotificationNames.filter { !registered.contains($0) }
             guard !missing.isEmpty, !pendingWindowIds.contains(id),
-                now >= (windowRegistrationNextAttemptAt[id] ?? 0) else { continue }
+                t0 >= (windowRegistrationNextAttemptAt[id] ?? 0) else { continue }
             let refcon = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: id))
             pendingWindowIds.insert(id)
             if observedPidWindows[pid, default: []].insert(id).inserted {
                 observedWindowPids[id, default: []].append(pid)
             }
             ApplicationLane.of(pid: pid).async { [weak self] in
+                guard let self, self.isRegistrationActive(pid: pid) else { return }
                 guard let element = WindowElements.shared.element(windowID: id, pid: pid) else {
-                    DispatchQueue.main.async {
+                    DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
                         let current = self.observers[pid] === observer
                         let wasPending = self.pendingWindowIds.remove(id) != nil
@@ -525,11 +604,12 @@ package final class WindowObserver: WindowWatch {
                 }
                 var succeeded: Set<String> = []
                 for name in missing {
+                    guard self.isRegistrationActive(pid: pid) else { return }
                     if Self.settled(AXObserverAddNotification(observer, element, name as CFString, refcon)) {
                         succeeded.insert(name)
                     }
                 }
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     let current = self.observers[pid] === observer
                     let wasPending = self.pendingWindowIds.remove(id) != nil
@@ -541,6 +621,13 @@ package final class WindowObserver: WindowWatch {
                     }
                 }
             }
+        }
+        let tEnd = CFAbsoluteTimeGetCurrent()
+        if tEnd - t0 > 0.002 {
+            trace(
+                "observe slow pid=\(pid) windows=\(windowIDs.count) total=\(Trace.ms(t0, tEnd))"
+                    + " prune=\(Trace.ms(t0, tPrune)) app=\(Trace.ms(tPrune, tApp)) win=\(Trace.ms(tApp, tEnd))"
+            )
         }
     }
 
@@ -567,16 +654,18 @@ package final class WindowObserver: WindowWatch {
         else { return }
         pendingAppPids.insert(pid)
         ApplicationLane.of(pid: pid).async { [weak self] in
+            guard let self, self.isRegistrationActive(pid: pid) else { return }
             var succeeded: Set<String> = []
             var failures = 0
             for name in missing {
+                guard self.isRegistrationActive(pid: pid) else { return }
                 if Self.settled(AXObserverAddNotification(observer, appElement, name as CFString, nil)) {
                     succeeded.insert(name)
                 } else {
                     failures += 1
                 }
             }
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard let self,
                     self.observers[pid] === observer
                 else {
@@ -658,15 +747,93 @@ package final class WindowObserver: WindowWatch {
                 AXKernel.applyMessagingTimeout(
                     element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds
                 )
-                if let event = WindowObserver.appNotificationEvent(
-                    notification: name,
-                    windowID: { AXKernel.windowIDIfWindow(element) },
-                    pid: pid
-                ) {
-                    self.emit(event)
-                }
+                self.handleFocusOrMainNotification(name: name, element: element, pid: pid)
             }
             return
+        }
+        if let event = WindowObserver.appNotificationEvent(
+            notification: name,
+            windowID: { AXKernel.windowIDIfWindow(element) },
+            pid: pid
+        ) {
+            emit(event)
+        }
+    }
+
+    private let creationCacheLock = NSLock()
+    private var recentCreated: [WindowId: (pid: pid_t, at: CFAbsoluteTime)] = [:]
+    private var recentUnmanaged: [WindowId: (pid: pid_t, at: CFAbsoluteTime)] = [:]
+    private static let recentCreatedTTL: CFTimeInterval = 1.0
+    private static let recentUnmanagedTTL: CFTimeInterval = 2.0
+
+    private func wasRecentlyCreated(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime) -> Bool {
+        creationCacheLock.lock()
+        defer { creationCacheLock.unlock() }
+        guard let entry = recentCreated[id], entry.pid == pid else { return false }
+        if now - entry.at < Self.recentCreatedTTL { return true }
+        recentCreated[id] = nil
+        return false
+    }
+
+    private func noteRecentlyCreated(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime) {
+        creationCacheLock.lock()
+        if recentCreated.count >= 256 { recentCreated.removeAll(keepingCapacity: true) }
+        recentCreated[id] = (pid: pid, at: now)
+        recentUnmanaged[id] = nil
+        creationCacheLock.unlock()
+    }
+
+    private func isRecentlyUnmanaged(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime) -> Bool {
+        creationCacheLock.lock()
+        defer { creationCacheLock.unlock() }
+        guard let entry = recentUnmanaged[id], entry.pid == pid else { return false }
+        if now - entry.at < Self.recentUnmanagedTTL { return true }
+        recentUnmanaged[id] = nil
+        return false
+    }
+
+    private func noteRecentlyUnmanaged(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime) {
+        creationCacheLock.lock()
+        if recentUnmanaged.count >= 256 { recentUnmanaged.removeAll(keepingCapacity: true) }
+        recentUnmanaged[id] = (pid: pid, at: now)
+        creationCacheLock.unlock()
+    }
+
+    private func handleFocusOrMainNotification(name: String, element: AXUIElement, pid: pid_t) {
+        let isFocus = name == kAXFocusedWindowChangedNotification
+        if let id = AXKernel.windowID(element) {
+            if WindowElements.shared.cached(windowID: id, pid: pid) != nil {
+                emit(isFocus ? .focused(id, pid) : .mainChanged(id, pid))
+                return
+            }
+            if pid > 0, pid != getpid() {
+                let now = CFAbsoluteTimeGetCurrent()
+                if isRecentlyUnmanaged(id, pid: pid, now: now) {
+                    return
+                }
+                if wasRecentlyCreated(id, pid: pid, now: now) {
+                    emit(isFocus ? .focused(id, pid) : .mainChanged(id, pid))
+                    return
+                }
+                switch WindowClassification.classifyCreated(element, knownID: id) {
+                case .draft(let draft):
+                    noteRecentlyCreated(draft.windowID, pid: draft.pid, now: CFAbsoluteTimeGetCurrent())
+                    trace("created focus-path id=\(draft.windowID) pid=\(draft.pid)")
+                    let followUp: PlatformEvent = isFocus
+                        ? .focused(draft.windowID, pid) : .mainChanged(draft.windowID, pid)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let inbox = self?.inbox else { return }
+                        inbox.tell(.created(draft.windowID, draft: draft))
+                        inbox.tell(followUp)
+                    }
+                    return
+                case .unmanaged:
+                    noteRecentlyUnmanaged(id, pid: pid, now: CFAbsoluteTimeGetCurrent())
+                    return
+                case .warmup:
+                    break
+                }
+            }
         }
         if let event = WindowObserver.appNotificationEvent(
             notification: name,
@@ -684,35 +851,100 @@ package final class WindowObserver: WindowWatch {
 
     private func emitCreated(from element: AXUIElement, on lane: ApplicationLane, attempt: Int = 0) {
         let receivedAt = CFAbsoluteTimeGetCurrent()
+        var knownID: WindowId?
+        var knownPID: pid_t = 0
         #if DEBUG
-        let outcome = WindowObserver.createdUnmanaged?(element) == true
-            ? WindowClassification.CreatedWindowOutcome.unmanaged
-            : WindowClassification.classifyCreated(element)
+        let useHook = WindowObserver.createdUnmanaged != nil
         #else
-        let outcome = WindowClassification.classifyCreated(element)
+        let useHook = false
         #endif
+        if !useHook {
+            AXUIElementGetPid(element, &knownPID)
+            if knownPID > 0, let id = AXKernel.windowID(element) {
+                knownID = id
+                if attempt == 0, wasRecentlyCreated(id, pid: knownPID, now: receivedAt) {
+                    return
+                }
+            }
+        }
+        #if DEBUG
+        if WindowObserver.createdUnmanaged?(element) == true {
+            if let knownID, knownPID > 0 {
+                noteRecentlyUnmanaged(knownID, pid: knownPID, now: CFAbsoluteTimeGetCurrent())
+            }
+            return
+        }
+        #endif
+        switch WindowClassification.precheckCreated(element, knownID: knownID) {
+        case .unmanaged(let id, let pid):
+            let resolvedID = id ?? knownID
+            let resolvedPID = pid > 0 ? pid : knownPID
+            if let resolvedID, resolvedPID > 0 {
+                noteRecentlyUnmanaged(resolvedID, pid: resolvedPID, now: CFAbsoluteTimeGetCurrent())
+            }
+        case .warmup:
+            handleCreatedWarmup(element: element, on: lane, attempt: attempt)
+        case .ready(let precheck):
+            // Query WindowServer off the application's serial lane so a 500 ms WindowServer fence
+            // cannot stall focus changes or frame writes for other windows of the same app.
+            Self.windowInfoQueue.async { [weak self] in
+                guard let self else { return }
+                let info = AXKernel.windowServerInfo(precheck.windowID)
+                if let info,
+                    WindowClassification.creationReadiness(subrole: precheck.subrole, frame: info.bounds),
+                    WindowClassification.fastPathTiled(subrole: precheck.subrole, layer: info.layer)
+                {
+                    let outcome = WindowClassification.finishCreated(element, precheck: precheck, info: info)
+                    self.completeCreated(outcome, element: element, knownID: precheck.windowID, knownPID: precheck.pid, receivedAt: receivedAt, on: lane, attempt: attempt)
+                    return
+                }
+                lane.async { [weak self] in
+                    guard let self else { return }
+                    let outcome = WindowClassification.finishCreated(element, precheck: precheck, info: info)
+                    self.completeCreated(outcome, element: element, knownID: precheck.windowID, knownPID: precheck.pid, receivedAt: receivedAt, on: lane, attempt: attempt)
+                }
+            }
+        }
+    }
+
+    private func completeCreated(
+        _ outcome: WindowClassification.CreatedWindowOutcome,
+        element: AXUIElement,
+        knownID: WindowId?,
+        knownPID: pid_t,
+        receivedAt: CFAbsoluteTime,
+        on lane: ApplicationLane,
+        attempt: Int
+    ) {
         switch outcome {
         case .draft(let draft):
+            noteRecentlyCreated(draft.windowID, pid: draft.pid, now: CFAbsoluteTimeGetCurrent())
             trace(
                 "created notify id=\(draft.windowID) pid=\(draft.pid) subrole-classified gate-reads=\(Trace.ms(receivedAt))"
             )
             emit(.created(draft.windowID, draft: draft))
         case .unmanaged:
-            break
+            if let knownID, knownPID > 0 {
+                noteRecentlyUnmanaged(knownID, pid: knownPID, now: CFAbsoluteTimeGetCurrent())
+            }
         case .warmup:
-            guard let delay = InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: attempt) else {
-                guard let id = AXKernel.windowIDIfWindow(element) else {
-                    trace("created unclassifiable (role read failed after ladder)")
-                    return
-                }
-                trace("created warmup exhausted id=\(id) → engine fallback")
-                emit(.created(id, draft: nil))
+            handleCreatedWarmup(element: element, on: lane, attempt: attempt)
+        }
+    }
+
+    private func handleCreatedWarmup(element: AXUIElement, on lane: ApplicationLane, attempt: Int) {
+        guard let delay = InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: attempt) else {
+            guard let id = AXKernel.windowIDIfWindow(element) else {
+                trace("created unclassifiable (role read failed after ladder)")
                 return
             }
-            lane.asyncAfter(deadline: .now() + delay, execute: DispatchWorkItem { [weak self] in
-                self?.emitCreated(from: element, on: lane, attempt: attempt + 1)
-            })
+            trace("created warmup exhausted id=\(id) → engine fallback")
+            emit(.created(id, draft: nil))
+            return
         }
+        lane.asyncAfter(deadline: .now() + delay, execute: DispatchWorkItem { [weak self] in
+            self?.emitCreated(from: element, on: lane, attempt: attempt + 1)
+        })
     }
 
     private func handleWindowNotification(id: WindowId, notification: NSString, element: AXUIElement) {
@@ -773,7 +1005,7 @@ package final class WindowObserver: WindowWatch {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID
             trace("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
             endDestroyProbe(id)
-            self.emit(.windowGone(id))
+            self.emit(.windowGoneVerified(id, listedOwnerPID: listedOwnerPID))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
@@ -799,6 +1031,10 @@ package final class WindowObserver: WindowWatch {
 
     package func forget(window id: WindowId) {
         WindowElements.shared.forget(window: id)
+        creationCacheLock.lock()
+        recentCreated[id] = nil
+        recentUnmanaged[id] = nil
+        creationCacheLock.unlock()
         if !pendingWindowIds.isEmpty { pendingWindowIds.remove(id) }
         if !observedWindowKinds.isEmpty { observedWindowKinds[id] = nil }
         if !windowRegistrationFailures.isEmpty { windowRegistrationFailures[id] = nil }

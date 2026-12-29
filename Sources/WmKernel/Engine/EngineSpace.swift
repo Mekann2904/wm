@@ -98,6 +98,7 @@ extension Engine {
             }
         }
         if spacesMatch {
+            listedSpaceIDs = snapshot.listedSpaceIDs
             let hadPending = pendingSpaceSnapshot != nil || spaceChangeConfirmTimer != nil
             spaceChangeConfirmTimer?.invalidate()
             spaceChangeConfirmTimer = nil
@@ -209,6 +210,7 @@ extension Engine {
             handleUnknownSpaceTopology()
             return
         }
+        listedSpaceIDs = snapshot.listedSpaceIDs
         let previousSuspended = suspendedDisplays
         let previousUUIDs = spaceUUIDOfDisplay
         var changed: [(MonitorInfo, Int, Int, Set<WindowId>)] = []
@@ -598,13 +600,14 @@ extension Engine {
     /// active context instead of leaving the windows foreign and hibernated forever.
     @discardableResult
     package func reclaimVisibleSpaceContexts() -> Set<MonitorId> {
-        guard activeSpaceID != nil, !spaceContexts.isEmpty else { return [] }
+        guard activeSpaceID != nil, pendingSpaceSnapshot == nil, !spaceContexts.isEmpty else { return [] }
         var touched = Set<MonitorId>()
         let ordered = spaceContexts.keys.sorted {
             ($0.display.value, $0.space) < ($1.display.value, $1.space)
         }
         for key in ordered {
-            guard let box = spaceContexts[key],
+            // A scan can still see the outgoing desktop during a Space animation.
+            guard !listedSpaceIDs.contains(key.space), let box = spaceContexts[key],
                 let monitor = store.monitors.first(where: { $0.display == key.display }),
                 let currentSpace = spaceOfDisplay[monitor.id],
                 key.space != currentSpace,

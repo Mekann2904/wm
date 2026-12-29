@@ -8,6 +8,9 @@ package enum PlatformEvent {
     case created(WindowId, draft: NewWindowDraft?)
     /// The destroy probe confirmed that the window left the window server (not a raw notification).
     case windowGone(WindowId)
+    /// Confirmed by `probeDestroy` on a background queue with the window server's observed owner
+    /// pid (nil when absent), avoiding a redundant synchronous window-server query on main.
+    case windowGoneVerified(WindowId, listedOwnerPID: pid_t?)
     case focused(WindowId, pid_t)
     case moved(WindowId)
     case resized(WindowId)
@@ -68,4 +71,12 @@ package protocol WindowWatch: AnyObject {
     /// observer per application, the launch, session and application notifications and the pending
     /// destroy probes. The count rises as applications are observed and reads zero after `stop`.
     var registrationCount: Int { get }
+
+    /// Whether a periodic reconcile sweep still has unsettled notification registrations or dead
+    /// application reaping due at `now`. Defaults to `true` for test doubles.
+    func needsObservationSweep(at now: CFAbsoluteTime) -> Bool
+}
+
+extension WindowWatch {
+    package func needsObservationSweep(at now: CFAbsoluteTime) -> Bool { true }
 }

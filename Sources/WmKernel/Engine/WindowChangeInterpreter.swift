@@ -139,7 +139,7 @@ package final class WindowChangeInterpreter {
         frameReads[id] = read
         let observedAt = record.frameObservedAt
         let target = engine.lastApplied[id]
-        let land: (CGWindowSnapshot?) -> Void = { [weak engine] snapshot in
+        let land: (Box?) -> Void = { [weak engine] bounds in
             guard let engine, engine.changes.frameReads[id] === read else { return }
             let changes = engine.changes
             changes.frameReads[id] = nil
@@ -148,9 +148,7 @@ package final class WindowChangeInterpreter {
                 changes.interpret(id: id, resized: trailing)
                 return
             }
-            guard engine.belongsToActiveSpace(record), !engine.slideInFlight,
-                let snapshot, snapshot.pid == record.pid, let bounds = snapshot.bounds
-            else { return }
+            guard engine.belongsToActiveSpace(record), !engine.slideInFlight, let bounds else { return }
             if record.frameObservedAt != observedAt || engine.lastApplied[id] != target {
                 if retryIfStale { changes.interpret(id: id, resized: resized, retryIfStale: false) }
                 return
@@ -159,9 +157,21 @@ package final class WindowChangeInterpreter {
             engine.commit(at: .event)
         }
         let caller = #function
+        let expectedPID = record.pid
         frameQueue.addOperation { [platform = engine.platform] in
-            let snapshot = platform.windowServerInfo(id, caller: caller)
-            DispatchQueue.main.async { land(snapshot) }
+            // Prefer the app's AX frame (one 20 ms-bounded message) over `CGWindowListCopyWindowInfo`,
+            // which stalls for ~500 ms against WindowServer's drag transaction fence.
+            let bounds: Box?
+            if let axFrame = platform.reportedFrame(of: record) {
+                bounds = axFrame
+            } else if let snapshot = platform.windowServerInfo(id, caller: caller),
+                snapshot.pid == expectedPID
+            {
+                bounds = snapshot.bounds
+            } else {
+                bounds = nil
+            }
+            DispatchQueue.main.async { land(bounds) }
         }
     }
 

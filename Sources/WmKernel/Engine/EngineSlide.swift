@@ -242,6 +242,8 @@ extension Engine {
             let boxes = resolved.boxes
             let hasParked = !resolved.parked.isEmpty
             let regionVacant = region.isRegionVacant
+            let workArea = monitor.workArea
+            let monitors = store.monitors
             var batch: [FrameApplier.BatchWrite] = []
             batch.reserveCapacity(boxes.count)
             for (id, box) in boxes {
@@ -252,16 +254,23 @@ extension Engine {
                     continue
                 }
                 let frame = record.writableFrame(box)
+                let previous = lastApplied[id] ?? record.frame
                 lastApplied[id] = frame
                 let parked = hasParked && resolved.parked.contains(id)
+                let anchoredRight = !regionVacant && region.regionWindow(id)
+                let positionFirst = !parked && !anchoredRight
+                    && !parker.isParked(previous, monitors: monitors)
+                    && FrameApplier.positionBeforeSize(
+                        reference: previous, target: frame, workArea: workArea
+                    )
                 batch.append(
                     FrameApplier.BatchWrite(
                         record: record,
                         frame: frame,
                         verifiable: !parked,
-                        anchoredRight: !regionVacant && region.regionWindow(id),
+                        anchoredRight: anchoredRight,
                         forceSize: false,
-                        positionFirst: false
+                        positionFirst: positionFirst
                     )
                 )
             }

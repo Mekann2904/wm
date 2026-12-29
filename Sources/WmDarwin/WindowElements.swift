@@ -11,8 +11,13 @@ package final class WindowElements {
         let pid: pid_t
     }
 
+    private struct Entry {
+        let element: AXUIElement
+        var timeout: Float
+    }
+
     private let lock = UnfairLock()
-    private var elements: [Key: AXUIElement] = [:]
+    private var elements: [Key: Entry] = [:]
     private var lastHit: (key: Key, element: AXUIElement)?
     private var pidsByWindow: [WindowId: [pid_t]] = [:]
     private var windowsByPid: [pid_t: Set<WindowId>] = [:]
@@ -33,11 +38,11 @@ package final class WindowElements {
     /// Holds `element` as the window `windowID` of the application `pid`. Every element stored
     /// carries the 20 ms messaging timeout.
     package func remember(_ element: AXUIElement, windowID: WindowId, pid: pid_t) {
-        AXKernel.applyMessagingTimeout(
-            element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        let defaultTimeout = InteractionLatencyPolicy.axMessagingTimeoutSeconds
+        AXKernel.applyMessagingTimeout(element, seconds: defaultTimeout)
         lock.lock()
         let key = Key(windowID: windowID, pid: pid)
-        if elements.updateValue(element, forKey: key) == nil {
+        if elements.updateValue(Entry(element: element, timeout: defaultTimeout), forKey: key) == nil {
             if pidsByWindow[windowID]?.contains(pid) != true {
                 pidsByWindow[windowID, default: []].append(pid)
             }
@@ -56,7 +61,7 @@ package final class WindowElements {
             lock.unlock()
             return element
         }
-        let element = elements[key]
+        let element = elements[key]?.element
         if let element { lastHit = (key, element) }
         lock.unlock()
         return element
@@ -71,10 +76,31 @@ package final class WindowElements {
             lock.unlock()
             return
         }
-        if let element = elements[key] {
+        if let element = elements[key]?.element {
             lastHit = (key, element)
             body(element)
         }
+        lock.unlock()
+    }
+
+    /// Updates the cached element's AX messaging timeout only when `seconds` differs from its
+    /// last applied timeout, avoiding redundant `AXUIElementSetMessagingTimeout` calls on
+    /// single-window drains where the batch timeout equals the default.
+    func applyTimeoutIfChanged(windowID: WindowId, pid: pid_t, seconds: Float) {
+        let key = Key(windowID: windowID, pid: pid)
+        lock.lock()
+        guard let idx = elements.index(forKey: key) else {
+            lock.unlock()
+            return
+        }
+        guard elements.values[idx].timeout != seconds else {
+            lock.unlock()
+            return
+        }
+        elements.values[idx].timeout = seconds
+        let element = elements.values[idx].element
+        lastHit = (key, element)
+        AXKernel.applyMessagingTimeout(element, seconds: seconds)
         lock.unlock()
     }
 

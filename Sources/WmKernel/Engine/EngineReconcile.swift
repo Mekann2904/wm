@@ -122,18 +122,7 @@ extension Engine {
                 return false
             }
             let area = tilingArea(for: monitor)
-            var hasFixedSize = false
-            if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
-                outer: for col in columns {
-                    for id in col {
-                        if catalog.records[id]?.isFixedSize == true {
-                            hasFixedSize = true
-                            break outer
-                        }
-                    }
-                }
-            }
-            if !hasFixedSize {
+            if area.width <= 0 || area.height <= 0 || !catalog.hasSizeConstraints(in: columns) {
                 let visible = visibleColumns(on: monitor.id)
                 Model.normalizeDisplayedPage(&workspace.state, policy: LayoutPolicy(visibleColumns: visible))
                 let count = columns.count
@@ -252,13 +241,19 @@ extension Engine {
 
     package static func scanStride(quietTicks: Int) -> Int {
         if quietTicks < 4 { return 1 }
-        if quietTicks < 30 { return 2 }
-        return 4
+        if quietTicks < 20 { return 2 }
+        if quietTicks < 40 { return 4 }
+        if quietTicks < 90 { return 8 }
+        return 15
     }
 
     package static func scanLadderStep(current: Int, quietTick: Bool) -> (ticks: Int, runsScan: Bool) {
         let ticks = quietTick ? current + 1 : 0
-        return (ticks, ticks % scanStride(quietTicks: ticks) == 0)
+        let stride = scanStride(quietTicks: ticks)
+        // Align the 15-tick (30 s) rung to the last 8-tick scan at tick 88 so the transition
+        // from 16 s to 30 s never fires a 4-second aliased scan at tick 90.
+        let runsScan = ticks >= 90 ? (ticks - 88) % stride == 0 : ticks % stride == 0
+        return (ticks, runsScan)
     }
 
     package static func scanTickIsQuiet(
@@ -287,15 +282,24 @@ extension Engine {
     package func reconcileScanTick() {
         defer { commit(at: .event) }
         let now = clock()
+        let extFresh = Engine.externalActivityIsFresh(lastExternalActivityAt, now: now)
+        let spacePending = pendingSpaceSnapshot != nil || spaceChangeConfirmTimer?.isValid == true
+        let displaySuspended = !suspendedDisplays.isEmpty
         let quiet = Engine.scanTickIsQuiet(
             scanReportedChange: catalog.lastScanReportedChange,
             repairAttention: repairAttentionRequired,
             driftForced: benchForceDrift,
-            externalActivity: Engine.externalActivityIsFresh(lastExternalActivityAt, now: now),
-            spaceSwitchPending: pendingSpaceSnapshot != nil
-                || spaceChangeConfirmTimer?.isValid == true,
-            displaySuspended: !suspendedDisplays.isEmpty
+            externalActivity: extFresh,
+            spaceSwitchPending: spacePending,
+            displaySuspended: displaySuspended
         )
+        if !quiet && reconcileQuietTicks >= 10 {
+            Trace.log(
+                "scan ladder reset ticks=\(reconcileQuietTicks)"
+                    + " change=\(catalog.lastScanReportedChange) repair=\(repairAttentionRequired)"
+                    + " ext=\(extFresh) space=\(spacePending) suspended=\(displaySuspended)"
+            )
+        }
         let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
         reconcileQuietTicks = step.ticks
         guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
@@ -368,16 +372,26 @@ extension Engine {
     }
 
     private func fullReconcileBody(topologyFresh: Bool = false) {
+        let t0 = CFAbsoluteTimeGetCurrent()
         defer { commit(at: .event) }
         let sessionUnavailable = platform.sessionIsBlind
+        if !catalog.discoveredIDs.isEmpty { mayHaveUnownedSystemPrompt = true }
         if spaceTrackingStarted, !topologyFresh { observeSpaceTopology() }
+        let tSpace = CFAbsoluteTimeGetCurrent()
         let rehostedDisplays = graftRelocatedDetachedContexts(
             focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
         var touchedMonitors = rehostedDisplays
         touchedMonitors.formUnion(reclaimVisibleSpaceContexts())
         let locations = placementSnapshot()
         restampDisplaySpaces(sessionUnavailable: sessionUnavailable, locations: locations)
-        observeKnownApps()
+        let tPreObserve = CFAbsoluteTimeGetCurrent()
+        if lastObservedCatalogVersion != catalog.membershipVersion
+            || ports.watch.needsObservationSweep(at: tPreObserve)
+        {
+            observeKnownApps()
+            lastObservedCatalogVersion = catalog.membershipVersion
+        }
+        let tObserve = CFAbsoluteTimeGetCurrent()
 
         for record in catalog.records.values {
             if Engine.fullscreenFlagDisagrees(
@@ -413,7 +427,10 @@ extension Engine {
             deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
         }
 
+        settleUsesFreshCatalogScan = catalog.windowServerIDs != nil
         region.settle(now: clock(), changed: true, locations: locations)
+        settleUsesFreshCatalogScan = false
+        let tRegion = CFAbsoluteTimeGetCurrent()
 
         raiseReservedRegionAboveSolitaryPin()
 
@@ -492,6 +509,17 @@ extension Engine {
         refreshCaptureWanted()
         applier.sweepExpired()
         persistState(sessionUnavailable: sessionUnavailable)
+        let tEnd = CFAbsoluteTimeGetCurrent()
+        if tEnd - t0 > 0.008 {
+            Trace.log(
+                "reconcile slow total=\(Trace.ms(t0, tEnd))"
+                    + " space=\(Trace.ms(t0, tSpace))"
+                    + " ctx=\(Trace.ms(tSpace, tPreObserve))"
+                    + " observe=\(Trace.ms(tPreObserve, tObserve))"
+                    + " region=\(Trace.ms(tObserve, tRegion))"
+                    + " tail=\(Trace.ms(tRegion, tEnd))"
+            )
+        }
     }
 
     package func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {

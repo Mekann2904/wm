@@ -137,3 +137,4 @@ PlatformPort	permissionMissingLine	PermissionHost\.line	missing-permission guida
 WindowWatch	start	NSWorkspace\.activeSpaceDidChangeNotification	active Space change notification
 WindowWatch	start	NSApplication\.didChangeScreenParametersNotification	display configuration change notification
 WindowWatch	start	SpaceSight\.invalidateSnapshotMemo\(	invalidate Space snapshot cache on Space change
+WindowWatch	needsObservationSweep	Darwin\.kill\(	check observed pid liveness without LaunchServices IPC

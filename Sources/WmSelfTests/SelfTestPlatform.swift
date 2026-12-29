@@ -66,7 +66,20 @@ extension SelfTest {
     }
 
     mutating func unmanagedWineOwnerRule() {
-        check(WindowClassification.isWineExecutableName("wine"), "wine loader is excluded")
+        check(WindowClassification.layoutSubrole("AXUnknown", title: "Steam", steam: true) == "AXStandardWindow",
+              "Wine's borderless Steam library enters the standard tile path")
+        check(WindowClassification.layoutSubrole("AXUnknown", title: "Steam", steam: false) == "AXUnknown"
+              && WindowClassification.layoutSubrole("AXUnknown", title: "Friends", steam: true) == "AXUnknown",
+              "a title alone or a Steam popup does not qualify an unknown surface")
+        check(WineProcess.identify(#"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.bridge-real.exe"#) == .steam,
+              "the bridge's CEF owner supplies the Windows Steam library")
+        check(WineProcess.identify("/prefix/Steam/Steam.exe") == .steam, "Steam client accepts a Unix path")
+        check(WineProcess.identify(#"D:\SteamApps\common\Dungeons\Game.exe"#) == .game,
+              "a Steam game is focusable but not a Steam client")
+        check(WineProcess.identify("/Steam/steamapps/common/Example/Steam.exe") == .game,
+              "a game installation cannot opt into tiling by using a Steam executable name")
+        check(WineProcess.identify("notsteam.exe") == .other, "unrelated Wine applications remain excluded")
+        check(WindowClassification.isWineExecutableName("wine"), "wine loader is identified")
         check(WindowClassification.isWineExecutableName("wine64"), "wine64 loader is excluded")
         check(WindowClassification.isWineExecutableName("wine.real"), "wine.real loader is excluded")
         check(WindowClassification.isWineExecutableName("wine-preloader"), "wine-preloader is excluded")

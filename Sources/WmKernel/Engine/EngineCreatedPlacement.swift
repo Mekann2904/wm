@@ -2,15 +2,18 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func createdPlacementTarget(for record: WindowRecord) -> AdmissionTarget? {
+    func createdPlacementTarget(
+        for record: WindowRecord,
+        observed precomputed: AdmissionTarget? = nil
+    ) -> AdmissionTarget? {
         if let epoch = deferred.createdPlacements[record.windowID] {
             guard isCurrent(epoch), let monitor = store.monitor(with: epoch.monitor) else {
                 deferred.createdPlacements[record.windowID] = nil
-                return admissionTarget(for: record)
+                return precomputed ?? admissionTarget(for: record)
             }
             return userPlacementTarget(for: record, to: monitor)
         }
-        guard let observed = admissionTarget(for: record) else { return nil }
+        guard let observed = precomputed ?? admissionTarget(for: record) else { return nil }
         let besideItsApp = !record.isTiled && catalog.records.values.contains {
             $0.pid == record.pid && assignment(of: $0.windowID)?.monitor == observed.monitor.id
         }

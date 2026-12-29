@@ -4,10 +4,18 @@ import WmCore
 
 /// A window the listing showed that no application resolved yet, and why.
 package struct RememberedSurface {
-    package init(pid: pid_t, cause: Cause, since: CFAbsoluteTime) {
+    package init(
+        pid: pid_t,
+        cause: Cause,
+        since: CFAbsoluteTime,
+        nextAskAt: CFAbsoluteTime = 0,
+        reaskInterval: CFTimeInterval = RememberedSurface.reaskEvery
+    ) {
         self.pid = pid
         self.cause = cause
         self.since = since
+        self.nextAskAt = nextAskAt
+        self.reaskInterval = reaskInterval
     }
     package enum Cause: Equatable {
         case awaitingAX
@@ -19,15 +27,18 @@ package struct RememberedSurface {
     package let pid: pid_t
     package let cause: Cause
     package let since: CFAbsoluteTime
+    package let nextAskAt: CFAbsoluteTime
+    package let reaskInterval: CFTimeInterval
 
     package static let giveUpAfter: CFTimeInterval = 5
     package static let reaskEvery: CFTimeInterval = 30
+    package static let maxReaskInterval: CFTimeInterval = 300
 
     package func isBlocked(at now: CFAbsoluteTime) -> Bool {
         guard cause == .awaitingAX else { return true }
         let age = now - since
-        return age >= Self.giveUpAfter
-            && age.truncatingRemainder(dividingBy: Self.reaskEvery) >= Self.giveUpAfter
+        guard age >= Self.giveUpAfter else { return false }
+        return now < max(since + Self.reaskEvery, nextAskAt)
     }
 
     package func renewed(at now: CFAbsoluteTime, for cause: Cause) -> RememberedSurface {
@@ -37,7 +48,21 @@ package struct RememberedSurface {
         if cause != .awaitingAX {
             return RememberedSurface(pid: pid, cause: cause, since: since)
         }
-        return self
+        guard now - since >= Self.giveUpAfter else {
+            return self
+        }
+        // Past the initial grace window, each failed re-probe backs off exponentially (30 s ->
+        // 60 s -> 120 s -> 240 s -> 300 s) with a per-pid stagger so dozens of non-AX helper
+        // processes do not wake in lockstep on the same scan tick.
+        let nextInterval = min(max(reaskInterval, Self.reaskEvery) * 2, Self.maxReaskInterval)
+        let stagger = CFTimeInterval(abs(Int(pid)) % 17)
+        return RememberedSurface(
+            pid: pid,
+            cause: .awaitingAX,
+            since: since,
+            nextAskAt: now + nextInterval + stagger,
+            reaskInterval: nextInterval
+        )
     }
 }
 

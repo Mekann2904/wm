@@ -10,12 +10,14 @@ extension Engine: KernelInbox {
     package func attachObservation() {
         guard !observationAttached else { return }
         observationAttached = true
+        lastObservedCatalogVersion = .max
         ports.watch.start()
     }
 
     package func stopObservation() {
         guard observationAttached else { return }
         observationAttached = false
+        lastObservedCatalogVersion = .max
         ports.watch.stop()
     }
 
@@ -25,16 +27,22 @@ extension Engine: KernelInbox {
 
     /// Whether an event says the world under the model moved: windows and applications, not
     /// lifecycle or session transitions. Listed whole so no new case falls into a default.
-    private static func notesActivity(_ event: PlatformEvent) -> Bool {
+    /// Background app deactivate/hide/show notifications for PIDs with no managed window do not
+    /// reset the quiet-scan backoff ladder.
+    package static func notesActivity(
+        _ event: PlatformEvent,
+        tracksPID: (pid_t) -> Bool = { _ in true }
+    ) -> Bool {
         switch event {
         case .applicationLaunched, .applicationTerminated, .willSleep, .didWake,
             .screensDidSleep, .screensDidWake, .willPowerOff,
             .sessionDidBecomeActive, .sessionDidResignActive,
-            .activeSpaceDidChange, .screensDidChange:
+            .activeSpaceDidChange, .screensDidChange, .titleChanged:
             return false
-        case .created, .windowGone, .focused, .moved, .resized, .minimized, .deminiaturized,
-            .titleChanged, .mainChanged, .focusedAppChanged, .appActivated, .appDeactivated,
-            .appHidden, .appShown:
+        case .appDeactivated(let pid), .appHidden(let pid), .appShown(let pid):
+            return tracksPID(pid)
+        case .created, .windowGone, .windowGoneVerified, .focused, .moved, .resized, .minimized, .deminiaturized,
+            .mainChanged, .focusedAppChanged, .appActivated:
             return true
         }
     }
@@ -77,14 +85,19 @@ extension Engine: KernelInbox {
 
     package func tell(_ event: PlatformEvent) {
         defer { commit(at: .event) }
-        if Engine.notesActivity(event) {
+        if Engine.notesActivity(event, tracksPID: { pid in
+            self.catalog.records.values.contains { $0.pid == pid }
+        }) {
             lastExternalActivityAt = clock()
         }
         switch event {
         case .created(let id, let draft):
+            mayHaveUnownedSystemPrompt = true
             windowCreated(id, draft: draft)
         case .windowGone(let id):
             windowDestroyedNow(id)
+        case .windowGoneVerified(let id, let listedOwnerPID):
+            windowDestroyedNow(id, verifiedListedOwnerPID: .some(listedOwnerPID))
         case .focused(let id, let pid), .mainChanged(let id, let pid):
             guard catalog.records[id] != nil else {
                 adoptMissedWindow(id, of: pid)
@@ -104,6 +117,9 @@ extension Engine: KernelInbox {
             noteDecoration(.externalFrameChange(id))
             changes.interpret(id: id, resized: true)
         case .focusedAppChanged(let pid), .appActivated(let pid):
+            if !catalog.records.values.contains(where: { $0.pid == pid && $0.isTiled }) {
+                mayHaveUnownedSystemPrompt = true
+            }
             focusedAppChanged(pid)
         case .minimized(let id):
             minimizedNotices[id, default: 0] &+= 1
@@ -114,12 +130,14 @@ extension Engine: KernelInbox {
             minimizedNotices[id, default: 0] &+= 1
             fullReconcileAsync()
         case .appHidden, .appShown:
+            mayHaveUnownedSystemPrompt = true
             fullReconcileAsync()
         case .appDeactivated:
             break
         case .titleChanged(let id):
             refreshTitle(id)
         case .applicationLaunched(let pid):
+            mayHaveUnownedSystemPrompt = true
             beginLaunchProbes(pid: pid)
         case .applicationTerminated(let pid):
             launchProbes[pid] = nil
@@ -137,10 +155,12 @@ extension Engine: KernelInbox {
             persistState()
         case .didWake, .screensDidWake, .sessionDidBecomeActive:
             sessionSuspended = false
+            mayHaveUnownedSystemPrompt = true
             fullReconcileAsync(topologyFresh: true)
         case .screensDidSleep, .sessionDidResignActive:
             sessionSuspended = true
         case .activeSpaceDidChange:
+            mayHaveUnownedSystemPrompt = true
             sessionSpaceDidChange()
         case .screensDidChange:
             screensChanged()
@@ -180,7 +200,18 @@ extension Engine: KernelInbox {
     package func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
         defer { commit(at: .event) }
         if let draft {
-            if catalog.records[id] == nil {
+            if let existing = catalog.records[id] {
+                if regionHolds(id), let title = draft.title, !title.isEmpty {
+                    existing.title = title
+                    regionTitleKnown(id)
+                    return
+                }
+                if assignment(of: id) != nil || isOwned(id) || regionHolds(id)
+                    || deferred.adoptions.contains(id) || deferred.regionClaims.contains(id)
+                {
+                    return
+                }
+            } else {
                 catalog.register(
                     WindowRecord(
                         windowID: id,
@@ -189,24 +220,29 @@ extension Engine: KernelInbox {
                         title: draft.title ?? "",
                         classification: draft.classification,
                         frame: draft.frame,
-                        isFixedSize: draft.isFixedSize
+                        sizing: draft.sizing,
+                        bundleIdentifier: draft.bundleIdentifier
                     )
                 )
             }
             guard let record = catalog.records[id] else { return }
+            if let title = draft.title, !title.isEmpty, record.title.isEmpty {
+                record.title = title
+            }
             if Engine.fullscreenShaped(draft.frame, monitors: store.monitors) {
                 probeNativeFullscreen(id: id)
             }
-            let titleKnown = draft.title.map { !$0.isEmpty } ?? false
-            adoptCreatedWindow(record, titleKnown: titleKnown)
-            if !titleKnown {
-                platform.title(of: record) { [weak self] title in
+            let titleKnown = !record.title.isEmpty
+            let fetchTitle: (() -> Void)? = titleKnown ? nil : { [weak self] in
+                guard let self else { return }
+                self.platform.title(of: record) { [weak self] title in
                     // The id may name another window by now: the title belongs to the record read.
                     guard let self, self.catalog.records[id] === record else { return }
                     record.title = title ?? ""
                     self.regionTitleKnown(id)
                 }
             }
+            adoptCreatedWindow(record, titleKnown: titleKnown, requestTitle: fetchTitle)
             return
         }
         catalog.refreshAsync { [weak self] applied in
@@ -219,28 +255,37 @@ extension Engine: KernelInbox {
         }
     }
 
-    package func adoptCreatedWindow(_ record: WindowRecord, titleKnown: Bool = true) {
+    package func adoptCreatedWindow(
+        _ record: WindowRecord,
+        titleKnown: Bool = true,
+        requestTitle: (() -> Void)? = nil
+    ) {
         validateTopologyBeforeMutation()
         guard let observed = admissionTarget(for: record) else {
             spaceLog("foreign or unseen created id=\(record.windowID) owner=\(record.ownerName)")
             observeApp(of: record)
+            requestTitle?()
             return
         }
         stampAdmission(record, target: observed)
         let target = assignment(of: record.windowID) == nil
-            ? (createdPlacementTarget(for: record) ?? observed) : observed
+            ? (createdPlacementTarget(for: record, observed: observed) ?? observed) : observed
         let epoch = target.epoch
         switch region.disposition(of: record, titleKnown: titleKnown) {
         case .unowned:
             break
         case .pending(let grace):
             holdForRegion(record, grace: grace)
+            // Fetch the title before registering the eight window AX observers so the hold
+            // resolves without waiting behind observer registration on the same serial lane.
+            requestTitle?()
             observeApp(of: record)
             refreshCaptureWanted()
             return
         case .claim(let monitor):
             claimForRegion(record, on: monitor)
             observeApp(of: record)
+            requestTitle?()
             refreshCaptureWanted()
             return
         }
@@ -249,6 +294,7 @@ extension Engine: KernelInbox {
                 deferred.adoptions.append(record.windowID)
             }
             observeApp(of: record)
+            requestTitle?()
             refreshCaptureWanted()
             return
         }
@@ -268,6 +314,7 @@ extension Engine: KernelInbox {
             }
         }
         observeApp(of: record)
+        requestTitle?()
         refreshCaptureWanted()
 
         let adoptedID = record.windowID
@@ -403,9 +450,14 @@ extension Engine: KernelInbox {
         refreshCaptureWanted()
     }
 
-    package func windowDestroyedNow(_ id: WindowId) {
+    package func windowDestroyedNow(_ id: WindowId, verifiedListedOwnerPID: pid_t?? = nil) {
         defer { commit(at: .event) }
-        if let info = platform.windowServerInfo(id, caller: #function),
+        if let verified = verifiedListedOwnerPID {
+            if let listedPID = verified,
+               catalog.records[id].map({ $0.pid == listedPID }) ?? true {
+                return
+            }
+        } else if let info = platform.windowServerInfo(id, caller: #function),
            catalog.records[id].map({ $0.pid == info.pid }) ?? true {
             return
         }
@@ -434,9 +486,11 @@ extension Engine: KernelInbox {
     /// report that led there is not held: the creation's own focus read takes the focus when
     /// the application is frontmost.
     private func adoptMissedWindow(_ id: WindowId, of pid: pid_t) {
-        guard pid != getpid() else { return }
+        guard pid != getpid(), pendingMissedAdoptions.insert(id).inserted else { return }
         platform.launchedWindows(ofApplication: pid) { [weak self] result in
-            guard let self, self.catalog.records[id] == nil,
+            guard let self else { return }
+            self.pendingMissedAdoptions.remove(id)
+            guard self.catalog.records[id] == nil,
                 let draft = result.drafts.first(where: { $0.windowID == id })
             else { return }
             self.windowCreated(id, draft: draft)

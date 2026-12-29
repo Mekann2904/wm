@@ -6,15 +6,26 @@ public struct NewWindowDraft {
     public let ownerName: String
     public let title: String?
     public let classification: WindowClass
-    package let isFixedSize: Bool
+    package let sizing: WindowSizing
+    package let bundleIdentifier: String?
     public let frame: Box
-    package init(windowID: WindowId, pid: pid_t, ownerName: String, title: String?, classification: WindowClass, frame: Box, isFixedSize: Bool = false) {
+    package init(
+        windowID: WindowId,
+        pid: pid_t,
+        ownerName: String,
+        title: String?,
+        classification: WindowClass,
+        frame: Box,
+        sizing: WindowSizing = .standard,
+        bundleIdentifier: String? = nil
+    ) {
         self.windowID = windowID
         self.pid = pid
         self.ownerName = ownerName
         self.title = title
         self.classification = classification
-        self.isFixedSize = isFixedSize
+        self.sizing = sizing
+        self.bundleIdentifier = bundleIdentifier
         self.frame = frame
     }
 }

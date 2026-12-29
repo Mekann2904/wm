@@ -148,7 +148,7 @@ extension Engine {
             )
             for (wid, box) in previewBoxes where wid != id {
                 if catalog.records[wid] != nil {
-                    applyFrame(wid, box, on: monitor.id)
+                    _ = dispatchFrame(id: wid, frame: box, on: monitor.id)
                 }
             }
         } else {

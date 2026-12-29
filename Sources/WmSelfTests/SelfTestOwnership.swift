@@ -353,6 +353,80 @@ extension SelfTest {
             DarwinWindowWriter.needsMainFallback(reported: nil, target: WindowId(11)),
             "an app that reports no key window falls back to AXMain"
         )
+        let matched = DarwinWindowWriter.shouldPromoteMainFallback(
+            reported: WindowId(11), target: WindowId(11), priorTimeouts: 1, priorMismatches: 1
+        )
+        check(!matched.promote && matched.nextTimeouts == 0 && matched.nextMismatches == 0,
+              "an adopted focus resets both timeout and mismatch streaks and never promotes to direct AXMain")
+        let firstMismatch = DarwinWindowWriter.shouldPromoteMainFallback(
+            reported: WindowId(10), target: WindowId(11), priorTimeouts: 0, priorMismatches: 0
+        )
+        check(!firstMismatch.promote && firstMismatch.nextMismatches == 1,
+              "a single transient mismatch falls back once without permanently promoting a native app")
+        let secondMismatch = DarwinWindowWriter.shouldPromoteMainFallback(
+            reported: WindowId(10), target: WindowId(11),
+            priorTimeouts: firstMismatch.nextTimeouts, priorMismatches: firstMismatch.nextMismatches
+        )
+        check(secondMismatch.promote,
+              "two consecutive mismatched reports promote to direct AXMain")
+        let firstTimeout = DarwinWindowWriter.shouldPromoteMainFallback(
+            reported: nil, target: WindowId(11), priorTimeouts: 0
+        )
+        check(!firstTimeout.promote && firstTimeout.nextTimeouts == 1,
+              "a single transient read timeout does not promote on its own")
+        let secondTimeout = DarwinWindowWriter.shouldPromoteMainFallback(
+            reported: nil, target: WindowId(11), priorTimeouts: firstTimeout.nextTimeouts
+        )
+        check(secondTimeout.promote,
+              "two consecutive read timeouts promote to direct AXMain to avoid repeated 20 ms stalls")
+        check(!DarwinWindowWriter.shouldSkipVerificationReadBack(setElapsed: 0.005),
+              "fast AXFocusedWindow writes keep the verification read-back")
+        check(DarwinWindowWriter.shouldSkipVerificationReadBack(setElapsed: 0.025),
+              "slow AXFocusedWindow writes skip the optional read-back without aborting focus")
+
+        // Bug 1: FocusController must keep focusTarget armed while writer.focus is still in flight
+        // on the application lane, and clear it only after writer.focus completes.
+        let focusMonitor = Self.isolatedDisplay(947, x: 947_000)
+        let focusEngine = Self.isolatedEngine(config: Config(), monitors: [focusMonitor])
+        let focusRecord = Self.isolatedRecord(991_401, on: focusMonitor, space: 1)
+        Self.scriptedPlatform(of: focusEngine).runningApplication = { _ in true }
+        let enteredFocus = DispatchSemaphore(value: 0)
+        let releaseFocus = DispatchSemaphore(value: 0)
+        Self.scriptedWriter(of: focusEngine).focus = { _, _ in
+            enteredFocus.signal()
+            _ = releaseFocus.wait(timeout: .now() + 5)
+        }
+        focusEngine.focusController.focusAsync(focusRecord, raise: false)
+        let entered = enteredFocus.wait(timeout: .now() + 2) == .success
+        check(entered, "focus writer entered on the application lane")
+        check(
+            focusEngine.focusController.isFocusPendingOrRecent(for: focusRecord.windowID, within: 0),
+            "focusTarget remains active while writer.focus is still in flight"
+        )
+        releaseFocus.signal()
+        ApplicationLane.of(pid: focusRecord.pid).sync {}
+        check(
+            !focusEngine.focusController.isFocusPendingOrRecent(for: focusRecord.windowID, within: 0),
+            "focusTarget clears once writer.focus completes"
+        )
+
+        // S2: Shared on-screen WindowServer snapshot cache filtering and invalidation.
+        let sampleSnapshots = [
+            CGWindowSnapshot(id: 1, pid: 10, layer: 0, ownerName: "App", bounds: Box(x: 0, y: 0, width: 100, height: 100), onScreen: true),
+            CGWindowSnapshot(id: 2, pid: 10, layer: 0, ownerName: "Offscreen", bounds: Box(x: 0, y: 0, width: 100, height: 100), onScreen: false),
+            CGWindowSnapshot(id: 3, pid: 1, layer: -1, ownerName: "Desktop", bounds: Box(x: 0, y: 0, width: 100, height: 100), onScreen: true),
+        ]
+        let filtered = AXKernel.filterOnScreenNonDesktop(sampleSnapshots)
+        check(filtered.map(\.id) == [1], "filterOnScreenNonDesktop keeps only on-screen non-desktop windows")
+        let t0: CFAbsoluteTime = 1_000.0
+        AXKernel.publishOnScreenWindowList(filtered, at: t0)
+        check(AXKernel.freshCachedOnScreenWindowList(now: t0 + 0.01)?.map(\.id) == [1],
+              "published snapshot is served while within TTL")
+        check(AXKernel.freshCachedOnScreenWindowList(now: t0 + AXKernel.onScreenCacheTTL + 0.01) == nil,
+              "published snapshot expires after TTL")
+        AXKernel.invalidateOnScreenWindowListCache()
+        check(AXKernel.freshCachedOnScreenWindowList(now: t0 + 0.001) == nil,
+              "invalidateOnScreenWindowListCache clears the shared snapshot immediately")
     }
 
     /// The region's widths per display are the kernel's to keep, under the names the state file

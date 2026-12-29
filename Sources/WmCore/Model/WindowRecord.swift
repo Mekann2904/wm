@@ -18,13 +18,27 @@ public enum WindowClass {
     case unmanaged
 }
 
+package enum WindowSizing: Equatable {
+    case standard
+    case fixed
+    case minimum(CGSize)
+}
+
 public final class WindowRecord {
     public let windowID: WindowId
     public let pid: pid_t
     public internal(set) var ownerName: String
     public package(set) var title: String
     public let classification: WindowClass
-    package let isFixedSize: Bool
+    package let sizing: WindowSizing
+    package var isFixedSize: Bool { sizing == .fixed }
+    package var minimumSize: CGSize? {
+        switch sizing {
+        case .standard: return nil
+        case .fixed: return CGSize(width: frame.width, height: frame.height)
+        case .minimum(let size): return size
+        }
+    }
     public package(set) var tilingMode: TilingMode = .tiled
     public package(set) var frame: Box
     public package(set) var frameObservedAt: CFAbsoluteTime
@@ -73,18 +87,22 @@ public final class WindowRecord {
         frame: Box,
         isNativeFullscreen: Bool = false,
         createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(),
-        isFixedSize: Bool = false
+        sizing: WindowSizing = .standard,
+        bundleIdentifier: String? = nil
     ) {
         self.windowID = windowID
         self.pid = pid
         self.ownerName = ownerName
         self.title = title
         self.classification = classification
-        self.isFixedSize = isFixedSize
+        self.sizing = sizing
         self.frame = frame
         // The frame is the one read before this init, at the time the caller names.
         self.frameObservedAt = createdAt
         self.isNativeFullscreen = isNativeFullscreen
         self.createdAt = createdAt
+        if let bundleIdentifier {
+            self.cachedBundleIdentifier = bundleIdentifier
+        }
     }
 }

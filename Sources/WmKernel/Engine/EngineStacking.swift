@@ -125,11 +125,30 @@ package enum StackingPass {
 }
 
 extension Engine {
+    /// Fast check for whether raising a tiled window can possibly cover a floater or system
+    /// prompt. When the catalog has scanned, no floaters or floating claims exist, and the last
+    /// stacking pass saw no layer-0 system prompt, tiled focuses skip `onScreenWindowList()`.
+    package func mayNeedFloaterRaise(on monitor: MonitorId?) -> Bool {
+        if mayHaveUnownedSystemPrompt || catalog.windowServerIDs == nil { return true }
+        if !pinnedPlacements.isEmpty || !catalog.floatingOwners.isEmpty { return true }
+        if let monitor {
+            if let active = store.activeWorkspace(for: monitor), !active.floating.isEmpty {
+                return true
+            }
+            return false
+        }
+        return store.monitors.contains { m in
+            store.activeWorkspace(for: m.id).map { !$0.floating.isEmpty } ?? false
+        }
+    }
+
     /// The window list query makes the window server commit the daemon's
     /// pending transactions first and waits for them, 25-50 ms while a glide
     /// streams its frames, on the main thread; a glide in flight defers the pass
     /// to its settle.
     func raiseFloatersAboveTiled(after record: WindowRecord) {
+        let monitor = assignment(of: record.windowID)?.monitor ?? spaceMonitor(for: record)?.id
+        guard mayNeedFloaterRaise(on: monitor) else { return }
         if hasActiveTransition(forWindow: record.windowID) {
             deferred.floaterRaises.insert(record.windowID)
             return
@@ -192,6 +211,7 @@ extension Engine {
         var prompts: [pid_t: Bool] = [:]
         var records: [WindowId: WindowRecord] = [:]
         var frontToBack: [StackingPass.Surface] = []
+        var sawSystemPrompt = false
         for snapshot in snapshots {
             guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != ownPID
             else { continue }
@@ -213,10 +233,12 @@ extension Engine {
                     prompts[snapshot.pid] = systemPrompt
                 }
                 guard systemPrompt else { continue }
+                sawSystemPrompt = true
             }
             frontToBack.append(
                 StackingPass.Surface(id: snapshot.id, pid: snapshot.pid, tiled: false, systemPrompt: systemPrompt))
         }
+        mayHaveUnownedSystemPrompt = sawSystemPrompt
         raise(frontToBack.reversed(), records: records)
     }
 

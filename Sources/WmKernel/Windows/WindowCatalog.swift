@@ -9,8 +9,13 @@ public final class WindowCatalog {
         didSet { cachedIDs = nil }
     }
     private var cachedIDs: Set<WindowId>?
-    private var fixedSizeCount = 0
-    var hasFixedSizeWindows: Bool { fixedSizeCount > 0 }
+    private var constrainedCount = 0
+    func hasSizeConstraints(in columns: [[WindowId]]) -> Bool {
+        guard constrainedCount > 0 else { return false }
+        return columns.contains { column in
+            column.contains { records[$0]?.minimumSize != nil }
+        }
+    }
     private let recordsLock = UnfairLock()
 
     func record(for id: WindowId) -> WindowRecord? {
@@ -117,6 +122,8 @@ public final class WindowCatalog {
     }
 
     package private(set) var lastScanReportedChange = true
+    /// Monotonically incremented whenever a window is added to or removed from `records`.
+    package private(set) var membershipVersion: UInt64 = 0
 
     private func apply(_ scan: CatalogScan) {
         if let listed = scan.listed {
@@ -132,13 +139,14 @@ public final class WindowCatalog {
         discoveredIDs.removeAll(keepingCapacity: true)
         recycledIDs.removeAll(keepingCapacity: true)
         removedIDs.removeAll(keepingCapacity: true)
-        if scan.listed != nil, !scan.ownerPIDs.isEmpty {
-            for id in scan.knownAtScanStart {
-                guard let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
-                    let record = records[id], record.pid > 0,
-                    listedOwner != record.pid,
-                    record.createdAt < scan.observedAt
-                else { continue }
+        var missing: [WindowId] = []
+        var managedCount = 0
+        for id in scan.knownAtScanStart {
+            guard let record = records[id] else { continue }
+            managedCount += 1
+            if !scan.seen.contains(id) { missing.append(id) }
+            if scan.listed != nil, let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
+                record.pid > 0, listedOwner != record.pid, record.createdAt < scan.observedAt {
                 recycledIDs.insert(id)
             }
         }
@@ -151,15 +159,20 @@ public final class WindowCatalog {
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
                 records[record.windowID] = record
                 discoveredIDs.insert(record.windowID)
-                if record.isFixedSize { fixedSizeCount += 1 }
+                if record.minimumSize != nil { constrainedCount += 1 }
+                membershipVersion &+= 1
             }
             recordsLock.unlock()
         }
         var restoredAny = false
         var minimizedAny = false
+        var frameChanged = false
         for (id, frame) in scan.frameUpdates {
             guard let record = records[id], scan.observedAt >= record.frameObservedAt else { continue }
-            record.frame = frame
+            if record.frame != frame {
+                record.frame = frame
+                frameChanged = true
+            }
             record.frameObservedAt = scan.observedAt
         }
         let hasOffScreen = !scan.offScreen.isEmpty
@@ -178,13 +191,9 @@ public final class WindowCatalog {
                 }
             }
         }
-        var missing: [WindowId] = []
-        for id in scan.knownAtScanStart where !scan.seen.contains(id) {
-            missing.append(id)
-        }
         let sessionBlind = !missing.isEmpty && platform.sessionIsBlind
-        lastScanReportedChange = !scan.frameUpdates.isEmpty
-            || !scan.discovered.isEmpty
+        lastScanReportedChange = frameChanged
+            || !discoveredIDs.isEmpty
             || restoredAny || minimizedAny
             || !recycledIDs.isEmpty
             || (scan.listed != nil && !missing.isEmpty && !sessionBlind)
@@ -195,7 +204,7 @@ public final class WindowCatalog {
         }
         let verdict = PresencePolicy.verdict(
             missing: missing.count,
-            total: scan.knownAtScanStart.count,
+            total: managedCount,
             sessionUnavailable: sessionBlind,
             streak: verdictStreak
         )
@@ -210,8 +219,9 @@ public final class WindowCatalog {
         if !toRemove.isEmpty {
             recordsLock.lock()
             for id in toRemove {
-                if let removed = records.removeValue(forKey: id), removed.isFixedSize {
-                    fixedSizeCount -= 1
+                if let removed = records.removeValue(forKey: id) {
+                    if removed.minimumSize != nil { constrainedCount -= 1 }
+                    membershipVersion &+= 1
                 }
             }
             recordsLock.unlock()
@@ -224,14 +234,16 @@ public final class WindowCatalog {
         defer { recordsLock.unlock() }
         guard records[record.windowID] == nil else { return }
         records[record.windowID] = record
-        if record.isFixedSize { fixedSizeCount += 1 }
+        if record.minimumSize != nil { constrainedCount += 1 }
+        membershipVersion &+= 1
     }
 
     public func forget(_ id: WindowId) {
         recordsLock.lock()
         discoveredIDs.remove(id)
-        if let removed = records.removeValue(forKey: id), removed.isFixedSize {
-            fixedSizeCount -= 1
+        if let removed = records.removeValue(forKey: id) {
+            if removed.minimumSize != nil { constrainedCount -= 1 }
+            membershipVersion &+= 1
         }
         recordsLock.unlock()
     }

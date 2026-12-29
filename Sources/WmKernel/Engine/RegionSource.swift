@@ -207,7 +207,27 @@ package final class KernelRegionSource: RegionSource {
     package var transitionsAnimate: Bool { engine.transitionsAnimate }
 
     package func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box] {
-        engine.platform.windowServerFrames(ids)
+        guard !ids.isEmpty else { return [:] }
+        if engine.settleUsesFreshCatalogScan, let listed = engine.catalog.windowServerIDs {
+            var resolved: [WindowId: Box] = [:]
+            resolved.reserveCapacity(ids.count)
+            var missing: Set<WindowId> = []
+            for id in ids {
+                if listed.contains(id), !engine.catalog.isRecycled(id),
+                    let record = engine.catalog.records[id]
+                {
+                    resolved[id] = record.frame
+                } else {
+                    missing.insert(id)
+                }
+            }
+            if missing.isEmpty { return resolved }
+            for (id, frame) in engine.platform.windowServerFrames(missing) {
+                resolved[id] = frame
+            }
+            return resolved
+        }
+        return engine.platform.windowServerFrames(ids)
     }
 
 

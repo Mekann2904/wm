@@ -20,7 +20,19 @@ extension SelfTest {
             .init(displays: [a.id: .init(id: id, isUserSpace: true),
                 b.id: .init(id: id, isUserSpace: true)], focusedSpace: id, separateSpaces: false)
         }
-        engine.commitSpaceSnapshot(snapshot(9))
+        let payload: [[String: Any]] = [[
+            "Display Identifier": "Main", "Current Space": ["ManagedSpaceID": 9],
+            "Spaces": [["ManagedSpaceID": 7, "type": 0], ["ManagedSpaceID": 9, "type": 0]]
+        ]]
+        guard let switched = SpaceSight.decodeSnapshot(
+            payload, monitors: [a, b], separateSpaces: false, focusedSpace: 9
+        ) else { check(false, "shared desktop list decodes"); return }
+        engine.commitSpaceSnapshot(switched)
+        // The last scan still shows the desktop sliding out.
+        recordA.offScreen = false
+        recordB.offScreen = false
+        check(engine.reclaimVisibleSpaceContexts().isEmpty,
+              "outgoing windows cannot merge a still-listed desktop into its neighbour")
         check(engine.spaceOfDisplay == [a.id: 9, b.id: 9]
               && !engine.canPublish(recordA, to: a.id) && !engine.canPublish(recordB, to: b.id),
               "shared native switch revokes both outgoing publication destinations")

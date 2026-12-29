@@ -95,6 +95,7 @@ public struct SelfTest {
         test.aCreatedWindowIsClassifiedOnItsApplicationsLane()
         test.aCreatedWindowIsAskedInOneMessage()
         test.aLaunchProbeAsksEachWindowOnce()
+        test.newWindowOpeningOptimizations()
         test.suspendedTickReadsNoWindowList()
         test.createdNonWindowIsUnmanaged()
         test.minimizeBurstScansTwice()

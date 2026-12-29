@@ -10,6 +10,7 @@ extension SelfTest {
         switch event {
         case .created(let id, _): return "created \(id)"
         case .windowGone(let id): return "windowGone \(id)"
+        case .windowGoneVerified(let id, _): return "windowGone \(id)"
         case .focused(let id, _): return "focused \(id)"
         case .moved(let id): return "moved \(id)"
         case .resized(let id): return "resized \(id)"
@@ -41,6 +42,14 @@ extension SelfTest {
         check(
             WindowObserver.deadObservedApplications(observed: [1, 2, mine, 400_001], running: [2, mine, 3]) == [1, 400_001],
             "an observed application that is no longer running is forgotten, a running or the daemon's own is kept"
+        )
+        check(
+            WindowObserver.deadObservedApplications(observed: [1, 2, mine, 400_001], isAlive: { $0 == 2 }) == [1, 400_001],
+            "liveness-based dead-application pruning skips our own pid and flags only dead observed pids"
+        )
+        check(
+            WindowObserver.isProcessAlive(mine) && !WindowObserver.isProcessAlive(-1),
+            "isProcessAlive reports the current process alive and invalid pids dead"
         )
     }
 

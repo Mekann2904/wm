@@ -859,6 +859,82 @@ extension SelfTest {
         check(FocusArbiter.raiseEligible(assignedIndex: nil, activeIndex: 0), "raise: unassigned windows keep the default raise")
         check(FocusArbiter.raiseEligible(assignedIndex: 1, activeIndex: nil), "raise: unknown active workspace falls back to raise")
 
+        check(
+            !FocusArbiter.needsRaiseForFocus(
+                raiseEligible: true, sameActiveApp: true, targetIsTiled: true,
+                previousIsTiled: true, gridOn: true, overlapsSiblingOfSameApp: false
+            ),
+            "raise: same-app non-overlapping tiled switches skip AXRaise"
+        )
+        check(
+            !FocusArbiter.needsRaiseForFocus(
+                raiseEligible: true, sameActiveApp: false, targetIsTiled: true,
+                previousIsTiled: true, gridOn: true, overlapsSiblingOfSameApp: false,
+                hasUnownedSystemPrompt: false
+            ),
+            "raise: cross-app non-overlapping tiled switches skip AXRaise when no unowned prompt is present"
+        )
+        check(
+            FocusArbiter.needsRaiseForFocus(
+                raiseEligible: true, sameActiveApp: false, targetIsTiled: true,
+                previousIsTiled: true, gridOn: true, overlapsSiblingOfSameApp: false,
+                hasUnownedSystemPrompt: true
+            ),
+            "raise: cross-app tiled switches keep AXRaise when an unowned prompt may sit on screen"
+        )
+        check(
+            FocusArbiter.needsRaiseForFocus(
+                raiseEligible: true, sameActiveApp: true, targetIsTiled: true,
+                previousIsTiled: true, gridOn: true, overlapsSiblingOfSameApp: true
+            ),
+            "raise: overlapping sibling windows in the same app keep AXRaise"
+        )
+        check(
+            FocusArbiter.needsRaiseForFocus(
+                raiseEligible: true, sameActiveApp: true, targetIsTiled: false,
+                previousIsTiled: true, gridOn: true, overlapsSiblingOfSameApp: false
+            ),
+            "raise: floating target keeps AXRaise"
+        )
+        check(
+            DarwinWindowWriter.shouldPromoteDirectFocus(reported: 10, target: 10, priorConfirmations: 0) == (false, 1)
+                && DarwinWindowWriter.shouldPromoteDirectFocus(reported: 10, target: 10, priorConfirmations: 1) == (true, 2)
+                && DarwinWindowWriter.shouldPromoteDirectFocus(reported: 11, target: 10, priorConfirmations: 1) == (false, 0),
+            "focus direct-write cache promotes after two confirmed read-backs and resets on mismatch"
+        )
+        let focusProbeEngine = Self.isolatedEngine(config: Config())
+        Self.scriptedPlatform(of: focusProbeEngine).runningApplication = { _ in true }
+        let probeRecord = WindowRecord(
+            windowID: 88_101, pid: 998_881, ownerName: "probe", title: "",
+            classification: .tiled, frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        focusProbeEngine.focusController.focusAsync(probeRecord, raise: false)
+        focusProbeEngine.focusController.hopQueue.sync {}
+        ApplicationLane.of(pid: probeRecord.pid).sync {}
+        check(
+            focusProbeEngine.focusController.isFocusPendingOrRecent(for: probeRecord.windowID),
+            "recently completed focus suppresses duplicate hover focus while activation settles"
+        )
+        focusProbeEngine.focusController.cancelPendingFocus(windowIDs: [99_999])
+        check(
+            focusProbeEngine.focusController.isFocusPendingOrRecent(for: probeRecord.windowID),
+            "cancelling an unrelated window preserves the recent-focus guard for the focused window"
+        )
+        focusProbeEngine.focusController.cancelPendingFocus(windowIDs: [probeRecord.windowID])
+        check(
+            !focusProbeEngine.focusController.isFocusPendingOrRecent(for: probeRecord.windowID),
+            "targeted cancelPendingFocus clears the recent-focus guard even after focusTarget cleared"
+        )
+        focusProbeEngine.focusController.focusAsync(probeRecord, raise: false)
+        focusProbeEngine.focusController.hopQueue.sync {}
+        ApplicationLane.of(pid: probeRecord.pid).sync {}
+        focusProbeEngine.focusController.forget(pid: probeRecord.pid)
+        check(
+            !focusProbeEngine.focusController.isFocusPendingOrRecent(for: probeRecord.windowID),
+            "forget(pid:) clears the recent-focus guard even after focusTarget cleared"
+        )
+        ApplicationLane.retire(pid: probeRecord.pid)
+
     }
 
     mutating func creationReadinessRules() {
@@ -1348,6 +1424,23 @@ extension SelfTest {
         check(
             retried.since == 200 && retried.cause == .awaitingAX,
             "a refused surface retried after the listing changes starts a new clock"
+        )
+        // Past the initial deadline, each failed re-probe immediately re-blocks and backs off exponentially.
+        let afterFirstReprobe = pending.renewed(at: 131, for: .awaitingAX)
+        check(
+            afterFirstReprobe.isBlocked(at: 131.1) && afterFirstReprobe.reaskInterval == 60,
+            "a failed re-probe immediately re-blocks and doubles its interval (interval \(afterFirstReprobe.reaskInterval))"
+        )
+        let afterSecondReprobe = afterFirstReprobe.renewed(at: afterFirstReprobe.nextAskAt, for: .awaitingAX)
+        check(
+            afterSecondReprobe.reaskInterval == 120,
+            "the next failed re-probe doubles again to 120 s (interval \(afterSecondReprobe.reaskInterval))"
+        )
+        var capped = afterSecondReprobe
+        for _ in 0..<4 { capped = capped.renewed(at: capped.nextAskAt, for: .awaitingAX) }
+        check(
+            capped.reaskInterval == RememberedSurface.maxReaskInterval,
+            "exponential backoff caps at \(RememberedSurface.maxReaskInterval) s (got \(capped.reaskInterval))"
         )
     }
 

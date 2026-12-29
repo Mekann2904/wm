@@ -42,6 +42,8 @@ package final class FrameApplier {
         var sizeWritten: Bool
         /// The transition the frame belongs to, when a provider asked for it during one.
         var operation: (any TransitionOperation)? = nil
+        /// Monotonic enqueue time for queue-dwell instrumentation.
+        var enqueuedAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
         /// Whether the write may still run: the ticket was not cancelled and the
         /// transition the frame belongs to, if any, is still live.
         var isLive: Bool { ticket.isValid && operation?.isLive != false }
@@ -54,7 +56,7 @@ package final class FrameApplier {
                 verifiable: verifiable, anchoredRight: anchoredRight,
                 forceSize: forceSize || other.forceSize,
                 positionFirst: positionFirst || other.positionFirst, sizeWritten: sizeWritten,
-                operation: operation
+                operation: operation, enqueuedAt: min(enqueuedAt, other.enqueuedAt)
             )
         }
     }
@@ -235,9 +237,10 @@ package final class FrameApplier {
             if refused > 0 { Trace.log("transition refused motion frames=\(refused): not live") }
             guard !work.isEmpty else { return }
             let drainStartedAt = CFAbsoluteTimeGetCurrent()
+            let oldestEnqueuedAt = work.reduce(drainStartedAt) { min($0, $1.item.enqueuedAt) }
             defer {
                 if CFAbsoluteTimeGetCurrent() - drainStartedAt > 0.03 {
-                    Trace.log("stream drain slow windows=\(work.count) \(Trace.ms(drainStartedAt))")
+                    Trace.log("stream drain slow windows=\(work.count) wait=\(Trace.ms(oldestEnqueuedAt, drainStartedAt)) \(Trace.ms(drainStartedAt))")
                 }
             }
             if work.count > 1 {
@@ -400,8 +403,9 @@ package final class FrameApplier {
             let callTimeout = InteractionLatencyPolicy.frameCallTimeout(
                 callCount: callCount
             )
-            Trace.log("drain begin pid=\(lane.pid) windows=\(work.count) calls=\(callCount)")
             let startedAt = CFAbsoluteTimeGetCurrent()
+            let oldestEnqueuedAt = orderedWork.reduce(startedAt) { min($0, $1.value.enqueuedAt) }
+            Trace.log("drain begin pid=\(lane.pid) windows=\(work.count) calls=\(callCount) wait=\(Trace.ms(oldestEnqueuedAt, startedAt))")
             for (id, item) in orderedWork {
                 guard item.lifetime.isValid else { continue }
                 guard item.isLive else {
@@ -442,6 +446,7 @@ package final class FrameApplier {
                 ) ?? ApplyOutcome(applied: false, sizeWritten: item.sizeWritten)
                 windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
+                    Trace.Metrics.record(.frameWrites)
                     owner?.recordLastWritten(id, item.frame, ticket: item.lifetime)
                     if item.verifiable {
                         stateLock.lock()
@@ -466,8 +471,13 @@ package final class FrameApplier {
             let reference = owner?.lastWrittenBox(id) ?? item.observed
             let sizeChanges = reference.width != item.frame.width
                 || reference.height != item.frame.height
+            let positionChanges = abs(reference.x - item.frame.x) >= 0.5
+                || abs(reference.y - item.frame.y) >= 0.5
             let writesSize = !item.record.isFixedSize && (item.forceSize || (sizeChanges && !item.sizeWritten))
-            return writesSize ? 2 : 1
+            let skipsPosition = !positionChanges && !item.positionFirst && !item.forceSize
+                && sizeChanges && !item.record.isFixedSize && !item.sizeWritten
+            let writesPosition = !skipsPosition
+            return (writesSize ? 1 : 0) + (writesPosition ? 1 : 0)
         }
 
         private func ordered(_ work: [WindowId: Item]) -> [(key: WindowId, value: Item)] {
@@ -536,6 +546,7 @@ package final class FrameApplier {
                 return
             }
 
+            Trace.Metrics.record(.frameRetries)
             Trace.log("write busy-retry id=\(id) pid=\(lane.pid) lane=\(delay)s \(Trace.ms(writeStartedAt))")
             stateLock.lock()
             guard !stopped, latest[id]?.ticket === item.ticket, item.isLive else {
@@ -636,8 +647,11 @@ package final class FrameApplier {
             let isStopped = stopped
             stateLock.unlock()
             guard !comparable.isEmpty, !isStopped else { return }
+            let liveIDs = Set(comparable.compactMap { $0.value.isLive ? $0.key : nil })
+            guard !liveIDs.isEmpty else { return }
 
-            let observed = owner?.windowWriter.probeFrames(Set(comparable.keys)) ?? [:]
+            Trace.Metrics.record(.frameVerifies)
+            let observed = owner?.windowWriter.probeFrames(liveIDs) ?? [:]
             var mismatches: [(WindowId, Item, Box)] = []
             var verifiedIDs: [WindowId] = []
             stateLock.lock()
@@ -1334,6 +1348,9 @@ package final class FrameApplier {
         setAttribute: (WriteAttribute, Box) -> Bool
     ) -> ApplyOutcome {
         let sizeChanges = reference.width != frame.width || reference.height != frame.height
+        let positionChanges = abs(reference.x - frame.x) >= 0.5 || abs(reference.y - frame.y) >= 0.5
+        let skipPosition = !positionChanges && !positionFirst && !forceSize
+            && sizeChanges && !record.isFixedSize && !sizeWritten
         var sizeAccepted = sizeWritten
         func writeSize() -> Bool {
             if record.isFixedSize { return true }
@@ -1344,7 +1361,11 @@ package final class FrameApplier {
             return true
         }
         func writePosition() -> Bool {
-            setAttribute(.position, frame)
+            if skipPosition {
+                Trace.Metrics.record(.frameSkippedPos)
+                return true
+            }
+            return setAttribute(.position, frame)
         }
         let applied = positionFirst ? writePosition() && writeSize() : writeSize() && writePosition()
         return ApplyOutcome(applied: applied, sizeWritten: sizeAccepted)
@@ -1352,5 +1373,24 @@ package final class FrameApplier {
 
     package static func anchoredRightMovesFirst(reference: Box, target: Box) -> Bool {
         target.x > reference.x + 0.5
+    }
+
+    /// Whether moving the window to `target`'s origin before resizing avoids AppKit clamping
+    /// the new size against the display's bottom or right edge from `reference`'s origin,
+    /// without pushing `reference`'s current size past `workArea`.
+    package static func positionBeforeSize(
+        reference: Box,
+        target: Box,
+        workArea: Box
+    ) -> Bool {
+        let sizeChanges = reference.width != target.width || reference.height != target.height
+        guard sizeChanges else { return false }
+        let maxX = workArea.x + workArea.width + 1
+        let maxY = workArea.y + workArea.height + 1
+        let sizeFirstOverflows = !reference.overlaps(workArea)
+            || reference.x + target.width > maxX
+            || reference.y + target.height > maxY
+        guard sizeFirstOverflows else { return false }
+        return target.x + reference.width <= maxX && target.y + reference.height <= maxY
     }
 }

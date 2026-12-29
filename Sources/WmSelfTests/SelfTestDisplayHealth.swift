@@ -552,9 +552,13 @@ extension SelfTest {
         check(Engine.scanStride(quietTicks: 0) == 1, "a fresh ladder scans every tick")
         check(Engine.scanStride(quietTicks: 3) == 1, "the first three quiet ticks keep the 2 s cadence")
         check(Engine.scanStride(quietTicks: 4) == 2, "four quiet ticks (8 s) halve the scan cadence")
-        check(Engine.scanStride(quietTicks: 29) == 2, "just under 60 s of quiet stays on the 4 s cadence")
-        check(Engine.scanStride(quietTicks: 30) == 4, "thirty quiet ticks (60 s) quarter the scan cadence")
-        check(Engine.scanStride(quietTicks: 40_000) == 4, "deep rest stays on the 8 s cadence")
+        check(Engine.scanStride(quietTicks: 19) == 2, "just under 40 s of quiet stays on the 4 s cadence")
+        check(Engine.scanStride(quietTicks: 20) == 4, "twenty quiet ticks (40 s) step up to the 8 s cadence")
+        check(Engine.scanStride(quietTicks: 39) == 4, "just under 80 s of quiet stays on the 8 s cadence")
+        check(Engine.scanStride(quietTicks: 40) == 8, "forty quiet ticks (80 s) step up to the 16 s cadence")
+        check(Engine.scanStride(quietTicks: 89) == 8, "just under 180 s of quiet stays on the 16 s cadence")
+        check(Engine.scanStride(quietTicks: 90) == 15, "ninety quiet ticks (180 s) step up to the 30 s cadence")
+        check(Engine.scanStride(quietTicks: 40_000) == 15, "deep rest stays on the 30 s cadence")
 
         var ticks = 0
         var scanTicks: [Int] = []
@@ -566,12 +570,28 @@ extension SelfTest {
         check(Array(scanTicks.prefix(3)) == [1, 2, 3], "the 2 s rung scans every tick")
         check(scanTicks.contains(4) && !scanTicks.contains(5) && scanTicks.contains(6),
               "the 4 s rung scans every second tick")
-        check(!scanTicks.contains(30) && !scanTicks.contains(34)
-              && scanTicks.contains(32) && scanTicks.contains(36) && scanTicks.contains(40),
-              "the 8 s rung scans every fourth tick")
-        check(scanTicks.count == 19, "a fully quiet 80 s runs 19 of 40 scans")
+        check(!scanTicks.contains(22) && !scanTicks.contains(34)
+              && scanTicks.contains(20) && scanTicks.contains(32) && scanTicks.contains(36) && scanTicks.contains(40),
+              "the 8 s and 16 s rungs scan every fourth and eighth tick")
+        check(scanTicks.count == 17, "a fully quiet 80 s runs 17 of 40 scans (got \(scanTicks.count))")
+        // Transition from 16 s rung (tick 88) into 30 s rung (tick >= 90) must be monotonic
+        // (15 ticks = 30 s to tick 103, never a 4-second aliased scan at tick 90).
+        check(Engine.scanLadderStep(current: 87, quietTick: true) == (ticks: 88, runsScan: true),
+              "tick 88 is the final 16 s rung scan")
+        check(Engine.scanLadderStep(current: 89, quietTick: true) == (ticks: 90, runsScan: false),
+              "tick 90 does not fire a 4-second aliased scan across the rung boundary")
+        check(Engine.scanLadderStep(current: 102, quietTick: true) == (ticks: 103, runsScan: true),
+              "tick 103 fires exactly 15 ticks (30 s) after tick 88")
+        check(Engine.scanLadderStep(current: 117, quietTick: true) == (ticks: 118, runsScan: true),
+              "tick 118 continues the 30 s cadence cleanly")
         check(Engine.scanLadderStep(current: 500, quietTick: false) == (ticks: 0, runsScan: true),
               "any activity resets the streak and scans on that very tick")
+        check(!Engine.notesActivity(.appDeactivated(777), tracksPID: { _ in false })
+              && !Engine.notesActivity(.appHidden(777), tracksPID: { _ in false })
+              && !Engine.notesActivity(.appShown(777), tracksPID: { _ in false }),
+              "background app deactivate/hide/show for untracked pids does not reset idle backoff")
+        check(Engine.notesActivity(.appDeactivated(777), tracksPID: { $0 == 777 }),
+              "tracked app deactivate still notes activity")
 
         func quietGate(
             scanReportedChange: Bool = false,

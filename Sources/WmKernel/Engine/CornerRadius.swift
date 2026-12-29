@@ -25,11 +25,19 @@ extension Engine {
         guard let id, let record = catalog.records[id] else {
             return config.border.cornerRadius
         }
+        let overrides = config.border.cornerRadiusOverrides
+        let bundleIdentifier = record.resolvedBundleIdentifier()
+        if let bundleIdentifier, let radius = overrides[bundleIdentifier] {
+            return radius
+        }
+        if let radius = overrides[record.ownerName] {
+            return radius
+        }
         return Engine.resolvedCornerRadius(
             defaultRadius: config.border.cornerRadius,
-            overrides: config.border.cornerRadiusOverrides,
+            overrides: overrides,
             serverRadius: record.serverCornerRadius(read: { platform.windowCornerRadius(id) }),
-            bundleIdentifier: record.resolvedBundleIdentifier(),
+            bundleIdentifier: bundleIdentifier,
             ownerName: record.ownerName
         )
     }

@@ -392,18 +392,7 @@ extension Engine {
         var moved = false
         for _ in 0..<magnitude {
             let columns = workspace.state.columns
-            var needsRecompute = !workspace.state.pageGroups.isEmpty
-            if !needsRecompute {
-                outer: for column in columns {
-                    for id in column {
-                        if catalog.records[id]?.isFixedSize == true {
-                            needsRecompute = true
-                            break outer
-                        }
-                    }
-                }
-            }
-            if !needsRecompute, !columns.isEmpty {
+            if workspace.state.pageGroups.isEmpty, !columns.isEmpty, !catalog.hasSizeConstraints(in: columns) {
                 let count = columns.count
                 let pageColumns = min(count, visible)
                 let gapFraction = tilingWidth > 0 ? gap / tilingWidth : 0
@@ -610,29 +599,33 @@ extension Engine {
         return anchor ?? viewport
     }
 
-    public func moveWindow(direction: FocusDirection) {
-        defer { commit(at: .command) }
+    @discardableResult
+    public func moveWindow(direction: FocusDirection) -> MutationOutcome {
+        validateTopologyBeforeMutation()
         alignInputFocusToPointer()
         let moveStart = clock()
         guard let focused = focusedWindowID, let location = tiledAssignment(of: focused),
             store.workspaces(for: location.monitor).indices.contains(location.index)
-        else { return }
+        else { return commit(.unchanged) }
+        if suspendedDisplays.contains(location.monitor) {
+            return commit(.refusedSuspended(location.monitor))
+        }
 
         if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window {
             if focused != pin {
-                focusWindow(pin)
+                return focusWindow(pin)
             }
-            return
+            return commit(.unchanged)
         }
         guard let other = neighbor(of: focused, direction: direction, location: location)
-        else { return }
+        else { return commit(.unchanged) }
 
         guard let context = workspaceContext(monitorID: location.monitor, index: location.index)
-        else { return }
+        else { return commit(.unchanged) }
         let workspace = context.workspace
         guard let first = findWindow(focused, in: workspace.state),
             let second = findWindow(other, in: workspace.state)
-        else { return }
+        else { return commit(.unchanged) }
         workspace.state.columns[first.column][first.slot] = other
         workspace.state.columns[second.column][second.slot] = focused
         if let page = workspace.state.displayedPage,
@@ -650,6 +643,7 @@ extension Engine {
         relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("move \(direction) enqueued elapsed=\(Trace.ms(moveStart))")
         focusWindow(focused)
+        return commit(.applied)
     }
 
     @discardableResult

@@ -128,7 +128,8 @@ package final class FocusArbiter {
     func focus(
         _ record: WindowRecord,
         location: (monitor: MonitorId, index: Int)? = nil,
-        monitorID: MonitorId? = nil
+        monitorID: MonitorId? = nil,
+        previousFocused: WindowId? = nil
     ) {
         let id = record.windowID
         selection = nil
@@ -140,7 +141,86 @@ package final class FocusArbiter {
             retries: 2,
             monitor: monitorID ?? resolvedLocation?.monitor ?? engine.spaceMonitor(for: record)?.id
         )
-        engine.focusController.focusAsync(record, raise: raiseEligible(location: resolvedLocation))
+        let eligible = raiseEligible(location: resolvedLocation)
+        let sameActive = isSameActiveAppFocus(record: record, previousFocused: previousFocused)
+        let shouldRaise = Self.needsRaiseForFocus(
+            raiseEligible: eligible,
+            sameActiveApp: sameActive,
+            targetIsTiled: record.isTiled,
+            previousIsTiled: previousFocused.flatMap { engine.catalog.records[$0]?.isTiled } ?? false,
+            gridOn: resolvedLocation.flatMap {
+                engine.workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace.grid.isOn
+            } ?? false,
+            overlapsSiblingOfSameApp: overlapsActiveWorkspaceWindow(
+                record: record, location: resolvedLocation, sameAppOnly: sameActive
+            ),
+            hasUnownedSystemPrompt: engine.mayHaveUnownedSystemPrompt
+        )
+        engine.focusController.focusAsync(record, raise: shouldRaise)
+    }
+
+    private func isSameActiveAppFocus(record: WindowRecord, previousFocused: WindowId?) -> Bool {
+        guard let previousFocused,
+            previousFocused != record.windowID,
+            let previousRecord = engine.catalog.records[previousFocused],
+            previousRecord.pid == record.pid,
+            engine.platform.frontmostPID == record.pid
+        else { return false }
+        return true
+    }
+
+    private func overlapsActiveWorkspaceWindow(
+        record: WindowRecord, location: (monitor: MonitorId, index: Int)?, sameAppOnly: Bool
+    ) -> Bool {
+        guard let location,
+            let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return true }
+        let targetBox = engine.lastLayoutBoxes[record.windowID] ?? record.frame
+        let insetTarget = Box(
+            x: targetBox.x + 1,
+            y: targetBox.y + 1,
+            width: max(0, targetBox.width - 2),
+            height: max(0, targetBox.height - 2)
+        )
+        guard insetTarget.width > 0, insetTarget.height > 0 else { return true }
+        for column in context.workspace.state.columns {
+            for otherID in column where otherID != record.windowID {
+                guard let other = engine.catalog.records[otherID] else { continue }
+                if sameAppOnly && other.pid != record.pid { continue }
+                let otherBox = engine.lastLayoutBoxes[otherID] ?? other.frame
+                if insetTarget.overlaps(otherBox) { return true }
+            }
+        }
+        for otherID in context.workspace.floating.keys where otherID != record.windowID {
+            guard let other = engine.catalog.records[otherID] else { continue }
+            if sameAppOnly && other.pid != record.pid { continue }
+            let otherBox = engine.lastLayoutBoxes[otherID] ?? other.frame
+            if insetTarget.overlaps(otherBox) { return true }
+        }
+        return false
+    }
+
+    /// Tiled-to-tiled transitions between non-overlapping windows on a grid-on workspace do not
+    /// need an extra `AXRaise` round trip: for same-app switches the app is already frontmost,
+    /// and for cross-app switches `NSRunningApplication.activate` brings the app forward while
+    /// `AXFocusedWindow`/`AXMain` keys the target window without contending with `AXRaise`.
+    /// Whenever any window overlaps the target, grid is off, the target is floating, or an
+    /// unowned system prompt may sit above tiles, `AXRaise` is kept.
+    package static func needsRaiseForFocus(
+        raiseEligible: Bool,
+        sameActiveApp: Bool,
+        targetIsTiled: Bool,
+        previousIsTiled: Bool,
+        gridOn: Bool,
+        overlapsSiblingOfSameApp: Bool,
+        hasUnownedSystemPrompt: Bool = false
+    ) -> Bool {
+        guard raiseEligible else { return false }
+        guard targetIsTiled && previousIsTiled && gridOn && !overlapsSiblingOfSameApp else {
+            return true
+        }
+        if sameActiveApp { return false }
+        return hasUnownedSystemPrompt
     }
 
     private func raiseEligible(_ id: WindowId) -> Bool {

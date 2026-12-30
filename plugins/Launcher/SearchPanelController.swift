@@ -1,5 +1,6 @@
 import WmCore
 import Cocoa
+import Darwin
 
 // MARK: - App delegate
 
@@ -32,7 +33,7 @@ final class SearchPanelController:
     NSObject, InputExtension, NSWindowDelegate, NSTextFieldDelegate
 {
     private var panel: LauncherPanel!
-    private var effectView: NSVisualEffectView!
+    private var contentContainer: NSView!
     private var field: NSTextField!
     private var separator: NSView!
     private var searchContainer: NSView!
@@ -44,7 +45,12 @@ final class SearchPanelController:
     private var entries: [AppEntry] = []
     private var visible: [AppEntry] = []
     private var pinModel = PinModel()
-    private var rows: [RowView] = []
+    private var rowsByIndex: [Int: RowView] = [:]
+    private var recycledRows: [RowView] = []
+    private var boundsObserver: NSObjectProtocol?
+    private var idlePurgeWork: DispatchWorkItem?
+    private static let idleCacheTTL: TimeInterval = 30
+    private static let rowOverscan = 2
     private var selectedIndex = 0
     private var listAreaHeight: CGFloat = CGFloat(maxVisibleRows) * rowHeight
 
@@ -67,7 +73,9 @@ final class SearchPanelController:
     private func prepare() {
         buildPanel()
 
-        rescanEntries(async: false)
+        if entries.isEmpty {
+            rescanEntries(async: false)
+        }
         IconLoader.shared.prefetch(paths: entries.map(\.path))
         // Warm the view tree too, while the panel is hidden: the first open
         // then only reconfigures recycled rows instead of allocating one view
@@ -103,22 +111,19 @@ final class SearchPanelController:
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
+        panel.colorSpace = .sRGB
         panel.animationBehavior = .none
         panel.delegate = self
 
-        effectView = NSVisualEffectView()
-        // Walker's default box is opaque #1f1f28 (not macOS vibrancy).
-        effectView.material = .underWindowBackground
-        effectView.blendingMode = .withinWindow
-        effectView.state = .inactive
-        effectView.wantsLayer = true
-        effectView.layer?.backgroundColor = windowColor.cgColor
-        effectView.layer?.cornerRadius = panelCornerRadius
-        effectView.layer?.masksToBounds = true
-        // No border: the shadow alone separates the panel from the desktop
-        // (Walker's default box is a plain opaque surface, not an outlined
-        // one), and a 0.5pt line reads as a light frame on dark wallpapers.
-        panel.contentView = effectView
+        // Walker's default box is opaque #1f1f28 (not macOS vibrancy); a plain
+        // layer-backed NSView avoids NSVisualEffectView's CABackdropLayer, Metal
+        // shaders, and CoreUI material backing stores.
+        contentContainer = NSView()
+        contentContainer.wantsLayer = true
+        contentContainer.layer?.backgroundColor = windowColor.cgColor
+        contentContainer.layer?.cornerRadius = panelCornerRadius
+        contentContainer.layer?.masksToBounds = true
+        panel.contentView = contentContainer
 
         // The search box background is a separate rounded layer. NSTextField's
         // own drawsBackground paints a plain rectangle that ignores the field
@@ -128,7 +133,7 @@ final class SearchPanelController:
         searchContainer.layer?.backgroundColor = searchColor.cgColor
         searchContainer.layer?.cornerRadius = 10
         searchContainer.layer?.masksToBounds = true
-        effectView.addSubview(searchContainer)
+        contentContainer.addSubview(searchContainer)
 
         field = NSTextField()
         field.isBezeled = false
@@ -146,10 +151,10 @@ final class SearchPanelController:
         separator = NSView()
         separator.wantsLayer = true
         separator.layer?.backgroundColor = searchColor.cgColor
-        effectView.addSubview(separator)
+        contentContainer.addSubview(separator)
 
         footerView = NSView()
-        effectView.addSubview(footerView)
+        contentContainer.addSubview(footerView)
         updateFooter()
 
         listView = FlippedView()
@@ -160,7 +165,15 @@ final class SearchPanelController:
         scrollView.hasHorizontalScroller = false
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.documentView = listView
-        effectView.addSubview(scrollView)
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        boundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateVisibleRows()
+        }
+        contentContainer.addSubview(scrollView)
     }
 
     private var panelHeight: CGFloat {
@@ -225,7 +238,7 @@ final class SearchPanelController:
 
     private func layoutPanelContent() {
         let width = launcherWidth
-        effectView.setFrameSize(NSSize(width: width, height: panelHeight))
+        contentContainer.setFrameSize(NSSize(width: width, height: panelHeight))
 
         // Unflipped coordinates: footer at bottom, results in the middle,
         // and Walker's boxed search input at the top.
@@ -267,8 +280,24 @@ final class SearchPanelController:
         )
     }
 
-    /// Recycles RowViews instead of tearing down subviews, so filtering only
-    /// reconfigures labels/icons and never reallocates the view tree.
+    static func visibleRowRange(
+        contentOffsetY: CGFloat,
+        viewportHeight: CGFloat,
+        rowHeight: CGFloat,
+        totalCount: Int,
+        overscan: Int = rowOverscan
+    ) -> Range<Int> {
+        guard totalCount > 0, rowHeight > 0 else { return 0..<0 }
+        let height = max(viewportHeight, rowHeight)
+        let first = max(0, Int(floor(contentOffsetY / rowHeight)) - overscan)
+        let last = min(totalCount, Int(ceil((contentOffsetY + height) / rowHeight)) + overscan)
+        guard first < last else { return 0..<0 }
+        return first..<last
+    }
+
+    /// Virtualizes the list so only the rows intersecting the scroll viewport
+    /// (plus a small overscan) exist as AppKit views, avoiding hundreds of
+    /// off-screen layers, text fields, and icon views.
     private func layoutRows() {
         let listWidth = launcherWidth - 2 * contentInset
         // Document height must cover ALL rows, not just the visible area,
@@ -278,18 +307,50 @@ final class SearchPanelController:
         listView.setFrameSize(
             NSSize(width: listWidth, height: CGFloat(visible.count) * rowHeight)
         )
+        updateVisibleRows()
+        updateFooter()
+    }
 
-        for index in visible.indices {
+    private func updateVisibleRows() {
+        guard scrollView != nil, listView != nil else { return }
+        let listWidth = launcherWidth - 2 * contentInset
+        let clipBounds = scrollView.contentView.bounds
+        let viewportHeight = clipBounds.height > 0 ? clipBounds.height : listAreaHeight
+        let range = Self.visibleRowRange(
+            contentOffsetY: clipBounds.origin.y,
+            viewportHeight: viewportHeight,
+            rowHeight: rowHeight,
+            totalCount: visible.count
+        )
+
+        let maxPoolSize = maxVisibleRows + Self.rowOverscan * 2 + 2
+        let staleIndices = rowsByIndex.keys.filter { !range.contains($0) }
+        for index in staleIndices {
+            guard let row = rowsByIndex.removeValue(forKey: index) else { continue }
+            row.isHidden = true
+            row.setHighlighted(false)
+            if recycledRows.count < maxPoolSize {
+                recycledRows.append(row)
+            } else {
+                row.reset()
+                row.removeFromSuperview()
+            }
+        }
+
+        for index in range {
             let row: RowView
-            if index < rows.count {
-                row = rows[index]
+            if let existing = rowsByIndex[index] {
+                row = existing
+            } else if let recycled = recycledRows.popLast() {
+                row = recycled
+                rowsByIndex[index] = row
             } else {
                 row = RowView()
                 row.onActivate = { [weak self] entry in
                     self?.launch(entry)
                 }
                 listView.addSubview(row)
-                rows.append(row)
+                rowsByIndex[index] = row
             }
             row.isHidden = false
             let frame = NSRect(
@@ -298,8 +359,6 @@ final class SearchPanelController:
                 width: listWidth,
                 height: rowHeight
             )
-            // setFrame is only paid when a row actually moved; identical
-            // relayouts (reopening, unchanged rescans) skip it entirely.
             if row.frame != frame {
                 row.frame = frame
             }
@@ -307,12 +366,25 @@ final class SearchPanelController:
                 visible[index],
                 quickKey: pinModel.quickLabel(for: visible[index].path)
             )
+            row.setHighlighted(index == selectedIndex)
         }
-        for index in visible.count..<rows.count {
-            rows[index].isHidden = true
-            rows[index].setHighlighted(false)
+    }
+
+    private func releaseVisibleRowImages() {
+        for row in rowsByIndex.values {
+            row.reset()
+            row.isHidden = true
         }
-        highlightSelection()
+        for row in recycledRows {
+            row.reset()
+            row.isHidden = true
+        }
+        recycledRows.append(contentsOf: rowsByIndex.values)
+        rowsByIndex.removeAll()
+        let maxPoolSize = maxVisibleRows + Self.rowOverscan * 2
+        while recycledRows.count > maxPoolSize {
+            recycledRows.removeLast().removeFromSuperview()
+        }
     }
 
     // MARK: Data
@@ -365,7 +437,7 @@ final class SearchPanelController:
     }
 
     private func highlightSelection() {
-        for (index, row) in rows.enumerated() {
+        for (index, row) in rowsByIndex {
             row.setHighlighted(index == selectedIndex)
         }
         // Selection changes which pin actions apply; updateFooter's change
@@ -375,6 +447,7 @@ final class SearchPanelController:
 
     private func scrollToTop() {
         listView.scroll(NSPoint(x: 0, y: 0))
+        updateVisibleRows()
     }
 
     private func scrollToRow(_ index: Int, animated: Bool) {
@@ -391,15 +464,21 @@ final class SearchPanelController:
             return
         }
         if animated {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.12
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                scrollView.contentView.animator().setBoundsOrigin(
-                    NSPoint(x: 0, y: origin)
-                )
-            })
+            NSAnimationContext.runAnimationGroup(
+                { context in
+                    context.duration = 0.12
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    scrollView.contentView.animator().setBoundsOrigin(
+                        NSPoint(x: 0, y: origin)
+                    )
+                },
+                completionHandler: { [weak self] in
+                    self?.updateVisibleRows()
+                }
+            )
         } else {
             listView.scroll(NSPoint(x: 0, y: origin))
+            updateVisibleRows()
         }
     }
 
@@ -426,15 +505,47 @@ final class SearchPanelController:
 
     func stop() {
         uiGeneration += 1
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
+        tearDownPanel(dropEntries: true)
+    }
+
+    private func tearDownPanel(dropEntries: Bool = false) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
+        boundsObserver = nil
+        releaseVisibleRowImages()
+        recycledRows.forEach { $0.removeFromSuperview() }
+        recycledRows.removeAll()
+        actionHints.forEach { $0.removeFromSuperview() }
+        actionHints.removeAll()
+        renderedFooterHints.removeAll()
+        visible.removeAll()
+        if dropEntries {
+            entries.removeAll()
+            lastScan = .distantPast
+        }
+        IconLoader.shared.clearCache()
         panel?.delegate = nil
         panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel?.close()
         panel = nil
+        contentContainer = nil
+        field = nil
+        separator = nil
+        searchContainer = nil
+        footerView = nil
+        scrollView = nil
+        listView = nil
+        CATransaction.flush()
     }
 
     private func show() {
         let startedAt = CACurrentMediaTime()
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
         // Cancels any in-flight close: bumping the generation makes its
         // completionHandler a no-op, and the panel is fully re-shown below.
         uiGeneration += 1
@@ -455,6 +566,7 @@ final class SearchPanelController:
 
         panel.alphaValue = 0
         panel.setFrame(centeredPanelFrame(), display: false)
+        panel.invalidateShadow()
         panel.orderFrontRegardless()
 
         // The panel is nonactivating, but the launcher app itself must become
@@ -519,11 +631,25 @@ final class SearchPanelController:
                 self.panel.orderOut(nil)
                 self.panel.alphaValue = 1
                 self.isClosing = false
+                self.releaseVisibleRowImages()
+                self.scheduleIdlePurge(generation: generation)
                 // Return keyboard focus to the previously active app, since
                 // show() activated this process to receive key events.
                 if NSApp.isActive && NSApp.keyWindow == nil { NSApp.deactivate() }
             }
         )
+    }
+
+    private func scheduleIdlePurge(generation: Int) {
+        idlePurgeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.uiGeneration == generation, self.panel?.isVisible != true else { return }
+            self.idlePurgeWork = nil
+            self.tearDownPanel()
+            malloc_zone_pressure_relief(nil, 0)
+        }
+        idlePurgeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleCacheTTL, execute: work)
     }
 
     /// Centered on the screen that contains the pointer, per Walker's
@@ -679,8 +805,14 @@ final class SearchPanelController:
         // tracking loop; isMenuUp keeps that loop's focus churn from hiding
         // the panel via windowDidResignKey.
         let rowScreenY: CGFloat
-        if let row = rows.first(where: { $0.entry?.path == entry.path }) {
-            let listFrameInPanel = listView.convert(row.frame, to: nil)
+        if selectedIndex >= 0 && selectedIndex < visible.count {
+            let rowFrame = NSRect(
+                x: 0,
+                y: CGFloat(selectedIndex) * rowHeight,
+                width: launcherWidth - 2 * contentInset,
+                height: rowHeight
+            )
+            let listFrameInPanel = listView.convert(rowFrame, to: nil)
             rowScreenY = panel.convertToScreen(listFrameInPanel).minY
         } else {
             rowScreenY = panel.frame.minY

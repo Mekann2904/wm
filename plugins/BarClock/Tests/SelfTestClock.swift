@@ -32,6 +32,18 @@ private func clockFormatting(_ test: inout SelfTest) {
         ClockFormat.clock(date, timeZone: TimeZone(identifier: "Asia/Tokyo")!) == "2026/08/27 13:05:07",
         "clock must render %Y/%m/%d %H:%M:%S with zero padding"
     )
+    for tzID in ["UTC", "Asia/Tokyo", "America/New_York"] {
+        let tz = TimeZone(identifier: tzID)!
+        for timestamp in [0.0, 1_709_164_799.0, 1_767_225_600.0, 1_787_803_507.0] {
+            let sample = Date(timeIntervalSince1970: timestamp)
+            let fast = ClockFormat.clock(sample, timeZone: tz)
+            let reference = ClockFormat.formatter("yyyy/MM/dd HH:mm:ss", timeZone: tz).string(from: sample)
+            test.check(
+                fast == reference,
+                "fast clock format matches DateFormatter for \(tzID) at \(timestamp) (\(fast) vs \(reference))"
+            )
+        }
+    }
 }
 
 private func clockGeometryRules(_ test: inout SelfTest) {
@@ -208,6 +220,16 @@ private func clockItemRules(_ test: inout SelfTest) {
     test.check(
         afterFirst == 1 && extentChanges == 1,
         "a same-width second tick does not re-trigger bar relayout via onExtentChanged (changes \(extentChanges))"
+    )
+    test.check(
+        ClockItem.differsOnlyInDigits("2026/08/27 13:05:07", "2026/12/31 23:59:59")
+            && !ClockItem.differsOnlyInDigits("2026/08/27 13:05:07", "2026-08-27 13:05:07")
+            && !ClockItem.differsOnlyInDigits("2026/08/27 13:05:07", "short"),
+        "digit-only diff detector matches timestamp ticks and rejects punctuation or length changes"
+    )
+    test.check(
+        item.sizeMeasurements == 1,
+        "monospaced-digit second ticks reuse cached text bounds without re-measuring (measured \(item.sizeMeasurements))"
     )
 }
 

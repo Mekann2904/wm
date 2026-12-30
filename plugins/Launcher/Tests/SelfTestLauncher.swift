@@ -1,4 +1,5 @@
 @testable import Launcher
+import AppKit
 import Foundation
 import WmCore
 import WmSelfTests
@@ -14,6 +15,7 @@ extension Feature: PluginSelfTests {
         { test in launcherSocketArguments(&test) },
         { test in launcherLaunchRules(&test) },
         { test in launcherSettingsComeThroughTheCursor(&test) },
+        { test in launcherMemoryBounds(&test) },
     ]
 }
 
@@ -155,6 +157,56 @@ func launcherSettingsComeThroughTheCursor(_ test: inout SelfTest) {
     test.check(
         unknown.report.map(\.description) == ["line 4, [plugin.launcher]: key `colour` was not read"],
         "an unknown key of [plugin.launcher] is reported as not read"
+    )
+}
+
+func launcherMemoryBounds(_ test: inout SelfTest) {
+    let top = SearchPanelController.visibleRowRange(
+        contentOffsetY: 0,
+        viewportHeight: CGFloat(maxVisibleRows) * rowHeight,
+        rowHeight: rowHeight,
+        totalCount: 150
+    )
+    test.check(
+        top == 0..<(maxVisibleRows + 2),
+        "virtualized row range at top only materializes visible rows plus overscan (got \(top))"
+    )
+    let middle = SearchPanelController.visibleRowRange(
+        contentOffsetY: 50 * rowHeight,
+        viewportHeight: CGFloat(maxVisibleRows) * rowHeight,
+        rowHeight: rowHeight,
+        totalCount: 150
+    )
+    test.check(
+        middle == 48..<(50 + maxVisibleRows + 2),
+        "virtualized row range in middle slides with scroll offset (got \(middle))"
+    )
+    let empty = SearchPanelController.visibleRowRange(
+        contentOffsetY: 0,
+        viewportHeight: CGFloat(maxVisibleRows) * rowHeight,
+        rowHeight: rowHeight,
+        totalCount: 0
+    )
+    test.check(empty.isEmpty, "virtualized row range for empty list is empty")
+
+    let multiRep = NSImage(size: NSSize(width: 512, height: 512))
+    for side in [32, 128, 512] {
+        if let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) {
+            multiRep.addRepresentation(rep)
+        }
+    }
+    let rasterized = IconLoader.rasterize(multiRep, pointSize: iconSize)
+    let expectedSide = Int((iconSize * 2).rounded())
+    let cg = rasterized.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    test.check(
+        rasterized.representations.count == 1
+            && rasterized.size == NSSize(width: iconSize, height: iconSize)
+            && cg?.width == expectedSide && cg?.height == expectedSide,
+        "rasterized launcher icon collapses multi-resolution reps into one 2x bitmap (\(rasterized.representations.count) reps, \(cg?.width ?? 0)x\(cg?.height ?? 0))"
     )
 }
 

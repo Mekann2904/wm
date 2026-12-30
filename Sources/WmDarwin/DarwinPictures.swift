@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import CoreMedia
 import CoreVideo
+import Darwin
 import Foundation
 import WmCore
 import WmKernel
@@ -162,8 +163,8 @@ package final class DarwinPictures: PicturePort {
                 }
             }
             guard let fresh = ThumbnailPixels(width: pixelWidth, height: pixelHeight) else { return nil }
-            // A buffer dropped here lives as long as the image showing it; only the pool is capped.
-            if pixelBuffers.count >= 4 { pixelBuffers.removeFirst() }
+            // A buffer dropped here lives as long as the image showing it; cap the pool to double-buffering.
+            if pixelBuffers.count >= 2 { pixelBuffers.removeFirst() }
             pixelBuffers.append(fresh)
             return fresh
         }
@@ -356,15 +357,19 @@ package final class DarwinPictures: PicturePort {
     private let streamActivity = DispatchGroup()
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
-    /// Bounded LRU cache of already-downscaled slot-sized thumbnails kept across close/reopen so
-    /// inactive workspace cards are seeded immediately on reopen without waiting for a fresh capture.
-    private var retainedThumbnails: [WindowId: (slot: PictureSize, image: CGImage, touchedAt: CFAbsoluteTime)] = [:]
-    private static let maxRetainedThumbnails = 32
+    /// Bounded LRU cache of already-downscaled slot-sized thumbnails kept briefly across
+    /// close/reopen so inactive workspace cards are seeded immediately on quick reopen, then
+    /// purged when the overview stays idle.
+    private var retainedThumbnails: [WindowId: (slot: PictureSize, image: CGImage, bytes: Int, touchedAt: CFAbsoluteTime)] = [:]
+    private var retainedThumbnailBytes = 0
+    private static let maxRetainedThumbnails = 16
+    private static let maxRetainedThumbnailBytes = 8 * 1024 * 1024
+    private var idlePurgeWork: DispatchWorkItem?
+    package var idlePurgeDelay: TimeInterval = 30
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInteractive)
-    /// First images run up to eight at a time: small cards (<= 0.5x nominal) and exact 1x matches
-    /// capture at `.nominalResolution` (4x fewer pixels), while intermediate/large cards use
-    /// `.bestResolution` to avoid double-resampling blur while keeping peak memory bounded.
-    package static let firstImageConcurrency = 8
+    /// First images run up to four at a time so concurrent native-resolution WindowServer captures
+    /// before downscaling do not spike peak physical footprint on Retina displays.
+    package static let firstImageConcurrency = 4
 
     private let imageQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -455,6 +460,14 @@ package final class DarwinPictures: PicturePort {
     /// falls back to the captured display, and the next slide finds the picture.
     package func wallpaper(forKey key: WallpaperCache.ScreenKey, resolving request: () -> WallpaperCache.Request?) -> CGImage? {
         guard let request = wallpapers.request(key: key, resolving: request) else { return nil }
+        if Thread.isMainThread {
+            if !isOpen { scheduleIdlePurge() }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isOpen else { return }
+                self.scheduleIdlePurge()
+            }
+        }
         if let image = wallpapers.cachedImage(for: request) { return image }
         wallpapers.prewarm(for: request)
         return nil
@@ -583,6 +596,8 @@ package final class DarwinPictures: PicturePort {
 
     private func open(seeds: [WindowId: CGImage]) {
         isOpen = true
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
         openGeneration &+= 1
         openedAt = CFAbsoluteTimeGetCurrent()
         requestedImages.removeAll()
@@ -591,6 +606,7 @@ package final class DarwinPictures: PicturePort {
         pendingStreamSync = nil
         deferredStreamSync?.cancel()
         deferredStreamSync = nil
+        pruneRetainedThumbnails(keeping: wanted)
         seedFromRetainedThumbnails(excluding: Set(seeds.keys))
         seedFromSnapshots(seeds)
         requestFirstImages()
@@ -633,6 +649,40 @@ package final class DarwinPictures: PicturePort {
         imageQueue.cancelAllOperations()
         retainCurrentThumbnails()
         stopAllStreams()
+        scheduleIdlePurge()
+    }
+
+    private func scheduleIdlePurge() {
+        idlePurgeWork?.cancel()
+        guard idlePurgeDelay > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isOpen else { return }
+            self.purgeIdleCaches()
+        }
+        idlePurgeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + idlePurgeDelay, execute: work)
+    }
+
+    package func purgeIdleCaches() {
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
+        guard !isOpen else { return }
+        retainedThumbnails.removeAll()
+        retainedThumbnailBytes = 0
+        wallpapers.evictAll()
+        malloc_zone_pressure_relief(nil, 0)
+    }
+
+    package var retainedThumbnailCount: Int {
+        retainedThumbnails.count
+    }
+
+    private func pruneRetainedThumbnails(keeping alive: Set<WindowId>) {
+        guard !retainedThumbnails.isEmpty else { return }
+        for (id, entry) in retainedThumbnails where !alive.contains(id) {
+            retainedThumbnails[id] = nil
+            retainedThumbnailBytes -= entry.bytes
+        }
     }
 
     private func retainCurrentThumbnails() {
@@ -640,12 +690,19 @@ package final class DarwinPictures: PicturePort {
         for (id, capture) in captures {
             guard let image = capture.image() else { continue }
             let slot = PictureSize(width: image.width, height: image.height)
-            retainedThumbnails[id] = (slot: slot, image: image, touchedAt: now)
+            let bytes = image.bytesPerRow * image.height
+            if let existing = retainedThumbnails[id] {
+                retainedThumbnailBytes -= existing.bytes
+            }
+            retainedThumbnails[id] = (slot: slot, image: image, bytes: bytes, touchedAt: now)
+            retainedThumbnailBytes += bytes
         }
-        if retainedThumbnails.count > Self.maxRetainedThumbnails {
-            let overflow = retainedThumbnails.count - Self.maxRetainedThumbnails
-            let oldest = retainedThumbnails.sorted { $0.value.touchedAt < $1.value.touchedAt }.prefix(overflow)
-            for (id, _) in oldest { retainedThumbnails[id] = nil }
+        while retainedThumbnails.count > Self.maxRetainedThumbnails
+            || retainedThumbnailBytes > Self.maxRetainedThumbnailBytes,
+            let oldest = retainedThumbnails.min(by: { $0.value.touchedAt < $1.value.touchedAt })
+        {
+            retainedThumbnails[oldest.key] = nil
+            retainedThumbnailBytes -= oldest.value.bytes
         }
     }
 
@@ -1182,7 +1239,11 @@ package final class DarwinPictures: PicturePort {
 
     package func drain(_ completed: @escaping (Bool) -> Void) {
         if isOpen { close() }
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
         retainedThumbnails.removeAll()
+        retainedThumbnailBytes = 0
+        wallpapers.evictAll()
         let timeout = DispatchWorkItem { completed(false) }
         streamActivity.notify(queue: .main) {
             guard !timeout.isCancelled else { return }
@@ -1523,6 +1584,7 @@ package final class DarwinPictures: PicturePort {
             capture.stream = stream
             let lifetime = StreamLifetime(activity: streamActivity) { stopped in
                 stream.stopCapture { error in
+                    try? stream.removeStreamOutput(box, type: .screen)
                     if let error {
                         FileHandle.standardError.write(Data("[wm] stream stop failed for \(id): \(error)\n".utf8))
                     }

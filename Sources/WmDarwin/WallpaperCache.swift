@@ -43,7 +43,10 @@ package final class WallpaperCache {
     package static let resolveInterval: TimeInterval = 1
     /// Decoded pictures stay within this budget, the least recently used going first. A rotating
     /// wallpaper otherwise keeps every picture it ever showed decoded.
-    static let byteLimit = 128 * 1024 * 1024
+    static let byteLimit = 32 * 1024 * 1024
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let backingBitmapInfo =
+        CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
     /// One decode per picture, until a screen asks for more than the cached image covers: two
     /// displays sharing a picture otherwise keep a full-screen bitmap of it each.
@@ -216,6 +219,22 @@ package final class WallpaperCache {
         )
     }
 
+    /// Releases all decoded wallpapers and cached screen resolutions so an idle daemon holds no
+    /// full-display bitmaps.
+    package func evictAll() {
+        lock.lock()
+        entries.removeAll()
+        usedBytes = 0
+        resolutions.removeAll()
+        lock.unlock()
+    }
+
+    package var cachedByteCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return usedBytes
+    }
+
     // Called with the lock held.
     private func evictOverBudget() {
         while usedBytes > byteLimit, entries.count > 1,
@@ -241,38 +260,79 @@ package final class WallpaperCache {
     }
 
     package static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        var sourceWidth = 0
-        var sourceHeight = 0
-        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) {
-            let numberTypeID = CFNumberGetTypeID()
-            if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelWidth).toOpaque()) {
-                let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
-                if CFGetTypeID(ref) == numberTypeID {
-                    var value: Int64 = 0
-                    if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
-                        sourceWidth = Int(value)
+        autoreleasepool {
+            let sourceOptions: [CFString: Any] = [
+                kCGImageSourceShouldCache: false,
+            ]
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else {
+                return nil
+            }
+            var sourceWidth = 0
+            var sourceHeight = 0
+            if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) {
+                let numberTypeID = CFNumberGetTypeID()
+                if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelWidth).toOpaque()) {
+                    let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
+                    if CFGetTypeID(ref) == numberTypeID {
+                        var value: Int64 = 0
+                        if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
+                            sourceWidth = Int(value)
+                        }
+                    }
+                }
+                if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelHeight).toOpaque()) {
+                    let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
+                    if CFGetTypeID(ref) == numberTypeID {
+                        var value: Int64 = 0
+                        if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
+                            sourceHeight = Int(value)
+                        }
                     }
                 }
             }
-            if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelHeight).toOpaque()) {
-                let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
-                if CFGetTypeID(ref) == numberTypeID {
-                    var value: Int64 = 0
-                    if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
-                        sourceHeight = Int(value)
-                    }
-                }
+            let bound = coverBound(sourceWidth: sourceWidth, sourceHeight: sourceHeight, screen: pixelSize)
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCache: false,
+                kCGImageSourceShouldCacheImmediately: false,
+                kCGImageSourceThumbnailMaxPixelSize: bound,
+            ]
+            guard let raw = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return nil
             }
+            return normalizeToBackingFormat(raw)
         }
-        let bound = coverBound(sourceWidth: sourceWidth, sourceHeight: sourceHeight, screen: pixelSize)
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: bound,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// Re-encodes a decoded wallpaper into sRGB premultiplied BGRA (matching the overlay panel
+    /// backing store) and drops the ImageIO source buffer immediately, preventing CoreGraphics from
+    /// retaining a second color-converted raster copy alongside the ImageIO allocation.
+    private static func normalizeToBackingFormat(_ image: CGImage) -> CGImage {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return image }
+        let raw = image.bitmapInfo.rawValue
+        let alreadyNormalized = image.bitsPerComponent == 8
+            && image.bitsPerPixel == 32
+            && raw & CGBitmapInfo.alphaInfoMask.rawValue == CGImageAlphaInfo.premultipliedFirst.rawValue
+            && raw & CGBitmapInfo.byteOrderMask.rawValue == CGBitmapInfo.byteOrder32Little.rawValue
+            && !image.bitmapInfo.contains(.floatComponents)
+            && image.colorSpace == sRGB
+        if alreadyNormalized { return image }
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: sRGB,
+            bitmapInfo: backingBitmapInfo
+        ) else { return image }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
     }
 
     /// The bound a screen's cover asks for, capped at the picture's own longest side, where a decode

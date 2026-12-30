@@ -16,6 +16,8 @@ package final class ScriptedWriter: WindowWriter {
     private var storedRaises: [(window: WindowId, pid: pid_t, byRecord: Bool)] = []
     private var storedPressClose: (WindowId, pid_t) -> Bool = { _, _ in false }
     private var storedCloses: [(window: WindowId, pid: pid_t)] = []
+    private var storedTerminate: (pid_t) -> Bool = { _ in false }
+    private var storedTerminates: [pid_t] = []
 
     /// Whether the application took the write.
     package var write: (WriteAttribute, WindowRecord, Box) -> Bool {
@@ -109,6 +111,28 @@ package final class ScriptedWriter: WindowWriter {
         }
     }
 
+    /// Whether the application accepted a terminate request; every ask is noted in `terminates`.
+    package var terminate: (pid_t) -> Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedTerminate
+        }
+        set {
+            lock.lock()
+            storedTerminate = newValue
+            lock.unlock()
+        }
+    }
+
+    package var terminates: [pid_t] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedTerminates
+        }
+    }
+
     package init() {}
 
     package func setAttribute(_ attribute: WriteAttribute, of record: WindowRecord, to frame: Box) -> Bool {
@@ -158,6 +182,13 @@ package final class ScriptedWriter: WindowWriter {
         defer { lock.unlock() }
         storedCloses.append((windowID, pid))
         return storedPressClose(windowID, pid)
+    }
+
+    package func terminate(pid: pid_t) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        storedTerminates.append(pid)
+        return storedTerminate(pid)
     }
 }
 

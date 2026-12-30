@@ -286,5 +286,29 @@ extension SelfTest {
         let count = decodeThreads.count
         lock.unlock()
         check(served != nil && count == 1, "once decoded the wallpaper is served from the cache (decodes \(count))")
+
+        // Idle cache purge drops both retained thumbnails and decoded wallpapers when closed.
+        let sample = SelfTest.plainImage(width: 32, height: 32)
+        pictures.idlePurgeDelay = 0
+        pictures.want(PictureWant(
+            cards: [
+                101: PictureCard(slot: PictureSize(width: 32, height: 32), native: nil),
+                102: PictureCard(slot: PictureSize(width: 32, height: 32), native: nil),
+            ],
+            order: [101, 102], frameIntervalMs: 33, stage: .open(seeds: [:])
+        ))
+        pictures.installSeededSnapshots([(101, sample), (102, sample)])
+        pictures.want(PictureWant(cards: [:], order: [], frameIntervalMs: 33, stage: .closed))
+        check(pictures.retainedThumbnailCount == 2, "closing overview retains active thumbnails briefly for quick reopen")
+        // Reopening with only window 101 prunes dead window 102 from retainedThumbnails.
+        pictures.want(PictureWant(
+            cards: [101: PictureCard(slot: PictureSize(width: 32, height: 32), native: nil)],
+            order: [101], frameIntervalMs: 33, stage: .open(seeds: [:])
+        ))
+        check(pictures.retainedThumbnailCount == 1, "reopening prunes retained thumbnails of closed windows")
+        pictures.want(PictureWant(cards: [:], order: [], frameIntervalMs: 33, stage: .closed))
+        pictures.purgeIdleCaches()
+        check(pictures.retainedThumbnailCount == 0 && cache.cachedByteCount == 0,
+              "purgeIdleCaches releases both retained thumbnails and cached wallpapers when closed")
     }
 }

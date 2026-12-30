@@ -166,6 +166,7 @@ package final class BarController {
         panel.level = barPanelWindowLevel
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.colorSpace = .sRGB
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         return panel
     }
@@ -234,6 +235,20 @@ package final class BarController {
 
     package static func centerItemIndex(containing point: NSPoint, frames: [NSRect]) -> Int? {
         frames.firstIndex { $0 != .zero && $0.contains(point) }
+    }
+
+    package static func shouldTrackMouseEvent(
+        popupOpen: Bool,
+        point: NSPoint,
+        barFrames: [NSRect],
+        watchActive: Bool
+    ) -> Bool {
+        if popupOpen || watchActive { return true }
+        return barFrames.contains { $0 != .zero && $0.insetBy(dx: -2, dy: -2).contains(point) }
+    }
+
+    private func barScreenFrames() -> [NSRect] {
+        panels.compactMap { $0.view.window?.frame }
     }
 
     package static func forwardPresses(
@@ -360,6 +375,7 @@ package final class BarController {
     private func closePopupKeepWatch() {
         popup?.view.removeBarItems()
         popup?.orderOut(nil)
+        popup?.close()
         popup = nil
         let buttons = NSEvent.pressedMouseButtons
         stopWatchIfIdle(pressed: buttons & (1 << 0) != 0, rightPressed: buttons & (1 << 1) != 0)
@@ -393,21 +409,33 @@ package final class BarController {
     }
 
     private func handleMouseEvent(_ event: NSEvent) {
+        if event.type == .otherMouseDown {
+            if popup != nil { dismissPopupsForOutsideClick() }
+            return
+        }
+        let point = NSEvent.mouseLocation
+        guard Self.shouldTrackMouseEvent(
+            popupOpen: popup != nil,
+            point: point,
+            barFrames: barScreenFrames(),
+            watchActive: watchTimer != nil
+        ) else { return }
+
         let buttons = NSEvent.pressedMouseButtons
         var pressed = buttons & (1 << 0) != 0
         var rightPressed = buttons & (1 << 1) != 0
         switch event.type {
         case .leftMouseDown:
             pressed = true
-            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: point)
             ensureWatchActive()
         case .rightMouseDown:
             rightPressed = true
-            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: point)
             ensureWatchActive()
         case .leftMouseUp:
             pressed = false
-            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: point)
             if popup != nil || rightPressed {
                 ensureWatchActive()
             } else {
@@ -415,14 +443,12 @@ package final class BarController {
             }
         case .rightMouseUp:
             rightPressed = false
-            stepWatch(pressed: pressed, rightPressed: rightPressed, at: NSEvent.mouseLocation)
+            stepWatch(pressed: pressed, rightPressed: rightPressed, at: point)
             if popup != nil || pressed {
                 ensureWatchActive()
             } else {
                 stopWatchIfIdle(pressed: false, rightPressed: false)
             }
-        case .otherMouseDown:
-            dismissPopupsForOutsideClick()
         default:
             break
         }
@@ -523,8 +549,11 @@ package final class BarPanelView: NSView {
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
+    package override var wantsUpdateLayer: Bool { true }
+
     package override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
     }
 
     package override func setFrameSize(_ newSize: NSSize) {
@@ -621,11 +650,8 @@ package final class BarPanelView: NSView {
     private static let fillColor = NSColor.black
         .withAlphaComponent(CGFloat(BarBackground.backgroundAlpha)).cgColor
 
-    package override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-
-        context.setFillColor(Self.fillColor)
-        context.fill(bounds)
+    package override func updateLayer() {
+        layer?.backgroundColor = Self.fillColor
     }
 
     package override func mouseDown(with event: NSEvent) {
@@ -671,6 +697,7 @@ package final class PopupPanel: NSPanel {
         level = barPopupWindowLevel
         hasShadow = false
         hidesOnDeactivate = false
+        colorSpace = .sRGB
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         contentView = view
     }

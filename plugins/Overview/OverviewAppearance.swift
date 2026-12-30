@@ -166,30 +166,43 @@ enum OverviewAppearance {
 
         private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)
         private let compose: (Key) -> CGImage?
+        private let customComposer: Bool
         private(set) var key: Key?
         private var bitmap: CGImage?
+        /// True when `bitmap` is an upright zero-copy crop of `key.picture` rather than a
+        /// pre-flipped bitmap rendered via `drawBackdrop`.
+        private(set) var isZeroCopy = false
 
-        init(compose: @escaping (Key) -> CGImage? = OverviewAppearance.BackdropCache.composeBackdrop) {
-            self.compose = compose
+        init(compose: ((Key) -> CGImage?)? = nil) {
+            self.customComposer = compose != nil
+            self.compose = compose ?? OverviewAppearance.BackdropCache.composeBackdrop
         }
 
         /// Composes when `key` is not the one held; a draw with an unchanged key copies.
         mutating func update(to key: Key) {
             guard self.key != key else { return }
             self.key = key
-            bitmap = compose(key)
+            if !customComposer, let direct = Self.directBackdrop(key) {
+                bitmap = direct
+                isZeroCopy = true
+            } else {
+                bitmap = compose(key)
+                isZeroCopy = false
+            }
         }
 
         /// Installs a bitmap composed off the main thread for `key` without composing again.
-        mutating func adopt(key: Key, bitmap: CGImage?) {
+        mutating func adopt(key: Key, bitmap: CGImage?, zeroCopy: Bool = false) {
             self.key = key
             self.bitmap = bitmap
+            self.isZeroCopy = zeroCopy
         }
 
         /// Lets the composed bitmap go: a closed overview holds none until it opens again.
         mutating func release() {
             key = nil
             bitmap = nil
+            isZeroCopy = false
         }
 
         /// A picture's bitmap is copied as it is; with no picture the bounds fill black.
@@ -198,12 +211,65 @@ enum OverviewAppearance {
             if let bitmap {
                 context.saveGState()
                 context.setBlendMode(.copy)
-                context.draw(bitmap, in: bounds)
+                if isZeroCopy {
+                    context.translateBy(x: bounds.minX, y: bounds.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.interpolationQuality = .none
+                    context.draw(bitmap, in: CGRect(origin: .zero, size: bounds.size))
+                } else {
+                    context.draw(bitmap, in: bounds)
+                }
                 context.restoreGState()
             } else {
                 OverviewAppearance.drawBackdrop(
                     nil, in: bounds, backingScale: key.scale, opacity: key.opacity, context: context)
             }
+        }
+
+        private static func isPanelBackingFormat(_ image: CGImage) -> Bool {
+            guard let sRGB else { return false }
+            let raw = image.bitmapInfo.rawValue
+            return image.bitsPerComponent == 8
+                && image.bitsPerPixel == 32
+                && raw & CGBitmapInfo.alphaInfoMask.rawValue == CGImageAlphaInfo.premultipliedFirst.rawValue
+                && raw & CGBitmapInfo.byteOrderMask.rawValue == CGBitmapInfo.byteOrder32Little.rawValue
+                && !image.bitmapInfo.contains(.floatComponents)
+                && image.colorSpace == sRGB
+        }
+
+        /// Returns a zero-copy upright crop of `key.picture` when it is already in the panel's
+        /// sRGB BGRA backing format at 1:1 pixel density (as `WallpaperCache.decode` produces),
+        /// avoiding a ~16 MB duplicate full-screen bitmap allocation on Retina displays.
+        static func directBackdrop(_ key: Key) -> CGImage? {
+            guard key.opacity >= 1,
+                let picture = key.picture, picture.width > 0, picture.height > 0,
+                key.size.width > 0, key.size.height > 0,
+                isPanelBackingFormat(picture)
+            else { return nil }
+            let scale = max(key.scale, 1)
+            let width = Int((key.size.width * scale).rounded())
+            let height = Int((key.size.height * scale).rounded())
+            guard width > 0, height > 0,
+                picture.width >= width, picture.height >= height
+            else { return nil }
+            let drawScale = max(key.size.width / CGFloat(picture.width), key.size.height / CGFloat(picture.height))
+            guard OverviewAppearance.backdropInterpolation(scale: drawScale, backingScale: scale) == .none else {
+                return nil
+            }
+            if picture.width == width, picture.height == height {
+                return picture
+            }
+            // Match drawBackdrop's centered pixel-aligned origin in flipped coordinates:
+            // originX = ((bounds.midX - size.width / 2) * scale).rounded() / scale
+            let originX = ((key.size.width / 2 - CGFloat(picture.width) / (2 * scale)) * scale).rounded()
+            let originY = ((key.size.height / 2 - CGFloat(picture.height) / (2 * scale)) * scale).rounded()
+            let cropX = -originX
+            let cropY = -originY
+            let cropRect = CGRect(x: cropX, y: cropY, width: CGFloat(width), height: CGFloat(height))
+            guard cropRect.minX >= 0, cropRect.minY >= 0,
+                cropRect.maxX <= CGFloat(picture.width), cropRect.maxY <= CGFloat(picture.height)
+            else { return nil }
+            return picture.cropping(to: cropRect)
         }
 
         static func composeBackdrop(_ key: Key) -> CGImage? {

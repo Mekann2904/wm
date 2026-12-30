@@ -25,7 +25,45 @@ enum ClockFormat {
     }
 
     static func clock(_ date: Date, timeZone: TimeZone = .current) -> String {
-        formatter("yyyy/MM/dd HH:mm:ss", timeZone: timeZone).string(from: date)
+        let unix = Int64(floor(date.timeIntervalSince1970))
+        let offset = Int64(timeZone.secondsFromGMT(for: date))
+        let adjusted = unix &+ offset
+        var raw = time_t(adjusted)
+        var broken = tm()
+        if Int64(raw) == adjusted, gmtime_r(&raw, &broken) != nil {
+            let year = Int(broken.tm_year) + 1900
+            if year >= 0, year <= 9999 {
+                let month = Int(broken.tm_mon) + 1
+                let day = Int(broken.tm_mday)
+                let hour = Int(broken.tm_hour)
+                let minute = Int(broken.tm_min)
+                let second = Int(broken.tm_sec)
+                return String(unsafeUninitializedCapacity: 19) { buf in
+                    let zero = UInt8(ascii: "0")
+                    buf[0] = zero + UInt8(year / 1000)
+                    buf[1] = zero + UInt8((year / 100) % 10)
+                    buf[2] = zero + UInt8((year / 10) % 10)
+                    buf[3] = zero + UInt8(year % 10)
+                    buf[4] = UInt8(ascii: "/")
+                    buf[5] = zero + UInt8(month / 10)
+                    buf[6] = zero + UInt8(month % 10)
+                    buf[7] = UInt8(ascii: "/")
+                    buf[8] = zero + UInt8(day / 10)
+                    buf[9] = zero + UInt8(day % 10)
+                    buf[10] = UInt8(ascii: " ")
+                    buf[11] = zero + UInt8(hour / 10)
+                    buf[12] = zero + UInt8(hour % 10)
+                    buf[13] = UInt8(ascii: ":")
+                    buf[14] = zero + UInt8(minute / 10)
+                    buf[15] = zero + UInt8(minute % 10)
+                    buf[16] = UInt8(ascii: ":")
+                    buf[17] = zero + UInt8(second / 10)
+                    buf[18] = zero + UInt8(second % 10)
+                    return 19
+                }
+            }
+        }
+        return formatter("yyyy/MM/dd HH:mm:ss", timeZone: timeZone).string(from: date)
     }
 }
 

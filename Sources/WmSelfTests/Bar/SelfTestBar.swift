@@ -43,6 +43,26 @@ extension SelfTest {
         pressed.stepWatch(pressed: true, rightPressed: false, at: NSPoint(x: 20, y: 28))
         check(pressed.placementBuilds == 1,
               "the tick a press begins on builds them once (\(pressed.placementBuilds))")
+
+        let barFrames = [NSRect(x: 0, y: 1023, width: 1920, height: 57)]
+        check(
+            !BarController.shouldTrackMouseEvent(
+                popupOpen: false, point: NSPoint(x: 500, y: 500), barFrames: barFrames, watchActive: false
+            ),
+            "mouse clicks outside the bar while idle do not wake the 20 Hz bar watch timer"
+        )
+        check(
+            BarController.shouldTrackMouseEvent(
+                popupOpen: false, point: NSPoint(x: 500, y: 1050), barFrames: barFrames, watchActive: false
+            )
+                && BarController.shouldTrackMouseEvent(
+                    popupOpen: true, point: NSPoint(x: 500, y: 500), barFrames: barFrames, watchActive: false
+                )
+                && BarController.shouldTrackMouseEvent(
+                    popupOpen: false, point: NSPoint(x: 500, y: 500), barFrames: barFrames, watchActive: true
+                ),
+            "mouse events inside a bar panel, with a popup open, or while a bar press is active are tracked"
+        )
     }
 
     private mutating func watchRules() {

@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import QuartzCore
 import WmCore
 
 final class ActiveBorderController {
@@ -40,7 +41,8 @@ final class ActiveBorderController {
     private var lastSnapshot: WindowDecorationSnapshot?
     private(set) var pauses = 0
     private(set) var wakes = 0
-    static let pauseAfter: CFAbsoluteTime = 10
+    static let pauseAfter: CFAbsoluteTime = 3
+    static let pauseStableTicks = 180
 
     init(
         observations: any WindowDecorationObservation,
@@ -225,7 +227,7 @@ final class ActiveBorderController {
         }
         defer {
             lastSnapshot = snapshot
-            if !stopped, !ticker.isPaused, stableTicks >= 600,
+            if !stopped, !ticker.isPaused, stableTicks >= ActiveBorderController.pauseStableTicks,
                 ActiveBorderController.sameMoment(snapshot, previous),
                 CFAbsoluteTimeGetCurrent() - lastChangeAt >= ActiveBorderController.pauseAfter,
                 !queryInFlight
@@ -528,7 +530,10 @@ final class ActiveBorderController {
     private func hide() {
         guard shownID != nil else { return }
         panel?.orderOut(nil)
+        (panel?.contentView as? ActiveBorderView)?.releaseTransientMasks()
         shownID = nil
+        drawn = nil
+        clip = nil
     }
 
     private func trace(_ message: @autoclosure () -> String) {
@@ -549,6 +554,7 @@ final class ActiveBorderController {
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.colorSpace = .sRGB
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let view = ActiveBorderView(frame: .zero)
         view.border = config.border
@@ -649,6 +655,9 @@ final class ActiveBorderTicker {
     private var timer: Timer?
     private var fallback: Timer?
     private(set) var isPaused = false
+    /// Cap active-border display links at 60 Hz so 120 Hz ProMotion displays do not double wakeups
+    /// while drag queries are already throttled to 60 Hz.
+    static let preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
     /// The display the ticks are to keep time with.
     var displayID: () -> MonitorId? = { NSScreen.main.flatMap(tickerDisplayID(of:)) }
     /// The display the last start kept time with.
@@ -697,6 +706,7 @@ final class ActiveBorderTicker {
         let screen = wanted.flatMap { id in NSScreen.screens.first { tickerDisplayID(of: $0) == id } } ?? NSScreen.main
         if let screen {
             let link = screen.displayLink(target: target, selector: #selector(Target.fire))
+            link.preferredFrameRateRange = Self.preferredFrameRateRange
             link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
             self.link = link
         } else {

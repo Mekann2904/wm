@@ -357,12 +357,36 @@ extension Engine {
         table.isEmpty ? nil : Dictionary(uniqueKeysWithValues: table.map { ($0.key.value, $0.value) })
     }
 
+    struct PersistFingerprint: Equatable {
+        var focusedWindowID: WindowId?
+        var layoutGeneration: UInt
+        var workspaceRouting: Int
+        var writerID: ObjectIdentifier
+        var activeFocusHash: Int
+    }
+
+    func currentPersistFingerprint() -> PersistFingerprint {
+        var hasher = Hasher()
+        for monitor in store.monitors {
+            hasher.combine(monitor.id)
+            hasher.combine(store.activeWorkspace(for: monitor.id)?.state.focused)
+        }
+        return PersistFingerprint(
+            focusedWindowID: focusedWindowID,
+            layoutGeneration: layoutGeneration,
+            workspaceRouting: store.workspaceRouting(),
+            writerID: ObjectIdentifier(stateWriter),
+            activeFocusHash: hasher.finalize()
+        )
+    }
+
     func persistState(sessionUnavailable: Bool? = nil) {
         let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         _ = commit(.applied, at: .persistence)
         guard !sessionUnavailable, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
         else { return }
+        lastPersistedFingerprint = currentPersistFingerprint()
         stateWriter.enqueue(snapshotForPersistence())
     }
 
@@ -371,6 +395,7 @@ extension Engine {
         guard !platform.sessionIsBlind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
         else { return }
+        lastPersistedFingerprint = currentPersistFingerprint()
         if !stateWriter.flushNow(snapshotForPersistence()) {
             FileHandle.standardError.write(
                 Data("[wm] state save failed at \(StatePersistence.path)\n".utf8)

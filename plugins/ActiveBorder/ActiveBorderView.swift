@@ -55,6 +55,14 @@ final class ActiveBorderView: NSView {
         layOut()
     }
 
+    /// Drops occluder mask sublayers while the ring is hidden so offscreen mask chains do not stay
+    /// resident across long hidden periods (e.g. fullscreen apps or overview).
+    func releaseTransientMasks() {
+        band.mask = nil
+        lastOccluderState = nil
+        occluders.removeAll(keepingCapacity: false)
+    }
+
     /// How many masks the band is under, from the cover layers; 0 when no window covers the ring.
     var maskDepth: Int {
         var depth = 0

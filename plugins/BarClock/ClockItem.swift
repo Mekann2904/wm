@@ -7,6 +7,37 @@ final class ClockItem: NSView, BarItem {
 
     private var cachedExtent: CGFloat = 0
     private var cachedSize: NSSize = .zero
+    private(set) var sizeMeasurements = 0
+
+    private static let digitsHaveUniformWidth: Bool = {
+        let zeroWidth = textWidth(of: "0")
+        for digit in 1...9 {
+            if abs(textWidth(of: "\(digit)") - zeroWidth) > 0.001 {
+                return false
+            }
+        }
+        return true
+    }()
+
+    static func differsOnlyInDigits(_ a: String, _ b: String) -> Bool {
+        let aView = a.utf8
+        let bView = b.utf8
+        guard aView.count == bView.count else { return false }
+        let zero = UInt8(ascii: "0")
+        let nine = UInt8(ascii: "9")
+        var aIndex = aView.startIndex
+        var bIndex = bView.startIndex
+        while aIndex < aView.endIndex {
+            let lhs = aView[aIndex]
+            let rhs = bView[bIndex]
+            if lhs != rhs {
+                guard lhs >= zero, lhs <= nine, rhs >= zero, rhs <= nine else { return false }
+            }
+            aView.formIndex(after: &aIndex)
+            bView.formIndex(after: &bIndex)
+        }
+        return true
+    }
 
     var label: String? {
         didSet {
@@ -15,8 +46,16 @@ final class ClockItem: NSView, BarItem {
             let newSize: NSSize
             let newExtent: CGFloat
             if let label {
-                newSize = (label as NSString).size(withAttributes: Self.textAttributes)
-                newExtent = ClockGeometry.slotWidth(textWidth: newSize.width)
+                if Self.digitsHaveUniformWidth, let oldValue, cachedSize != .zero,
+                    Self.differsOnlyInDigits(oldValue, label)
+                {
+                    newSize = cachedSize
+                    newExtent = cachedExtent
+                } else {
+                    sizeMeasurements += 1
+                    newSize = (label as NSString).size(withAttributes: Self.textAttributes)
+                    newExtent = ClockGeometry.slotWidth(textWidth: newSize.width)
+                }
             } else {
                 newSize = .zero
                 newExtent = 0

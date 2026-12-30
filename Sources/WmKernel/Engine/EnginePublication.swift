@@ -112,13 +112,14 @@ extension Engine {
         let previous = lastApplied[id] ?? record.frame
         lastApplied[id] = frame
         let parked = knownParked ?? parker.isParked(frame, monitors: store.monitors)
+        let wasParked = parker.isParked(previous, monitors: store.monitors)
         let anchoredRight = region.regionWindow(id)
         let moveFirst: Bool
         if forceSize && parked {
             moveFirst = true
         } else if !parked, !anchoredRight,
             let monitorID = monitor, let workArea = store.monitor(with: monitorID)?.workArea,
-            !parker.isParked(previous, monitors: store.monitors)
+            !wasParked
         {
             moveFirst = FrameApplier.positionBeforeSize(
                 reference: previous, target: frame, workArea: workArea
@@ -133,6 +134,7 @@ extension Engine {
             anchoredRight: anchoredRight,
             forceSize: forceSize,
             positionFirst: moveFirst,
+            background: parked && wasParked,
             operation: operation
         )
         return true
@@ -178,7 +180,7 @@ extension Engine {
     }
 
     private func prewarmAdjacentWorkspaceSlides(on monitorID: MonitorId) {
-        guard transitionsAnimate, let monitor = store.monitor(with: monitorID),
+        guard slidesAnimate, let monitor = store.monitor(with: monitorID),
             let transitions = transitionExtension else { return }
         let active = store.activeWorkspaceIndex(for: monitorID)
         let list = store.workspaces(for: monitorID)
@@ -342,8 +344,11 @@ extension Engine {
                 guard let record = catalog.records[id] else { continue }
                 let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: size(id))
                 let before = lastApplied[id] ?? record.frame
-                if before.width != frame.width || before.height != frame.height { resized.append(id) }
-                applyFrame(id, frame, on: monitor.id)
+                if writeFrame(id, frame, on: monitor.id, knownParked: true),
+                    before.width != frame.width || before.height != frame.height
+                {
+                    resized.append(id)
+                }
             }
         }
         for id in Array(workspace.floating.keys) {
@@ -358,13 +363,21 @@ extension Engine {
             let floatingSize = landing.map { ($0.width, $0.height) }
             let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: floatingSize)
             let before = lastApplied[id] ?? record.frame
-            if before.width != frame.width || before.height != frame.height { resized.append(id) }
-            applyFrame(id, frame, on: monitor.id)
+            if writeFrame(id, frame, on: monitor.id, knownParked: true),
+                before.width != frame.width || before.height != frame.height
+            {
+                resized.append(id)
+            }
         }
         // The slide's snapshots are keyed by size: a window resized here has none until its
         // workspace's neighbours warm again, and the switch to it would capture the window itself.
         // The warm waits for the resize to be written; a capture of the queued resize reads the
-        // window at its old size.
-        if transitionsAnimate { snapshotWarms.formUnion(resized) }
+        // window at its old size. Only workspaces adjacent to the active one warm snapshots here;
+        // distant workspaces still pre-resize and warm once the user moves beside them.
+        if slidesAnimate, !resized.isEmpty,
+            abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
+        {
+            snapshotWarms.formUnion(resized)
+        }
     }
 }

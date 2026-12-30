@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ImageIO
 import WmCore
@@ -40,6 +41,8 @@ final class WallpaperPanelController {
     )
 
     private let thumbnailsStore = ThumbnailStore()
+    private var idlePurgeWork: DispatchWorkItem?
+    private static let idleCacheTTL: TimeInterval = 30
 
     var enabled: Bool { !directory.isEmpty }
 
@@ -58,14 +61,16 @@ final class WallpaperPanelController {
             NotificationCenter.default.removeObserver(screenObserver)
         }
         screenObserver = nil
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
         closePanel()
+        thumbnailsStore.clear()
         removeDismissMonitors()
-        panel?.orderOut(nil)
+        destroyPanel()
     }
 
     func prewarm() {
-        guard enabled, panel == nil else { return }
-        _ = ensurePanel()
+        // Panel and thumbnails are created on demand when the picker opens.
     }
 
     func refresh(config: Config, directory newDirectory: String, monitors: [MonitorInfo]) {
@@ -109,6 +114,8 @@ final class WallpaperPanelController {
 
     private func openPanel() {
         guard !isOpen else { return }
+        idlePurgeWork?.cancel()
+        idlePurgeWork = nil
         reloadEntries()
         let view = ensurePanel()
         view.update(entries: entries, border: border)
@@ -126,8 +133,29 @@ final class WallpaperPanelController {
         isOpen = false
         removeDismissMonitors()
         thumbnailsStore.close()
-        panel?.orderOut(nil)
+        destroyPanel()
+        scheduleIdlePurge()
         wallpaperLog("close")
+    }
+
+    private func destroyPanel() {
+        view()?.clearThumbnails()
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel?.close()
+        panel = nil
+    }
+
+    private func scheduleIdlePurge() {
+        idlePurgeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isOpen else { return }
+            self.idlePurgeWork = nil
+            self.thumbnailsStore.clear()
+            malloc_zone_pressure_relief(nil, 0)
+        }
+        idlePurgeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleCacheTTL, execute: work)
     }
 
     /// The monitor objects themselves are kept: `as Any` on the optional result boxed the
@@ -222,18 +250,49 @@ final class WallpaperPanelController {
         ]
     }
 
+    private static let thumbnailColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let thumbnailBitmapInfo =
+        CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
     static func decodeThumbnail(url: URL, maxPixel: CGFloat) -> NSImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
+        autoreleasepool {
+            let sourceOptions: [CFString: Any] = [
+                kCGImageSourceShouldCache: false,
+            ]
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else {
+                return nil
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCache: false,
+                kCGImageSourceShouldCacheImmediately: false,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            ]
+            guard let raw = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return nil
+            }
+            let width = raw.width
+            let height = raw.height
+            guard width > 0, height > 0,
+                let context = CGContext(
+                    data: nil,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: 0,
+                    space: thumbnailColorSpace,
+                    bitmapInfo: thumbnailBitmapInfo
+                )
+            else {
+                return NSImage(cgImage: raw, size: NSSize(width: width, height: height))
+            }
+            context.setBlendMode(.copy)
+            context.interpolationQuality = .none
+            context.draw(raw, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let image = context.makeImage() ?? raw
+            return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     private func view() -> WallpaperPanelView? {
@@ -253,6 +312,7 @@ final class WallpaperPanelController {
         picker.level = .floating
         picker.hasShadow = false
         picker.hidesOnDeactivate = false
+        picker.colorSpace = .sRGB
         picker.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let content = WallpaperPanelView(frame: .zero)
         content.onPick = { [weak self] index in
@@ -382,6 +442,11 @@ final class WallpaperPanelView: NSView {
     private func releaseUnlistedThumbnails() {
         let listed = Set(entries.map(\.path))
         thumbnails = thumbnails.filter { listed.contains($0.key) }
+    }
+
+    func clearThumbnails() {
+        thumbnails.removeAll()
+        entries.removeAll()
     }
     private var currentPath: String?
     private(set) var currentIndex: Int?
@@ -684,6 +749,14 @@ final class ThumbnailStore {
     func close() {
         lock.lock()
         defer { lock.unlock() }
+        storedGeneration &+= 1
+    }
+
+    /// Releases all cached thumbnails once the picker stays idle.
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        stored.removeAll()
         storedGeneration &+= 1
     }
 

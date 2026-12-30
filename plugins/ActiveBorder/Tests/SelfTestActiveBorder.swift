@@ -96,6 +96,12 @@ private func pauseRules(_ test: inout SelfTest) {
         hiddenController.tick()
     }
     test.check(hiddenController.pauses > 0, "a hidden or disabled border pauses its ticker instead of spinning forever")
+    test.check(
+        ActiveBorderTicker.preferredFrameRateRange.maximum == 60
+            && ActiveBorderController.pauseStableTicks == 180
+            && ActiveBorderController.pauseAfter == 3,
+        "active border caps display-link rate at 60 Hz and pauses after 3 s of stillness"
+    )
 }
 
 /// A tick asks for the display the ticker keeps time with only when the ring's panel was placed:

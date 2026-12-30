@@ -726,7 +726,7 @@ final class PanelController {
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
         source.setRegionWidth(width, on: monitor.display)
-        source.relayoutAll(animated: false)
+        source.relayout(monitor: monitor.id)
         source.applyFrame(record.windowID, panelFrame(for: monitor))
     }
 
@@ -762,7 +762,7 @@ final class PanelController {
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
         source.setRegionWidth(width, on: monitor.display)
-        source.relayoutAll(animated: false)
+        source.relayout(monitor: monitor.id)
     }
 
     func applyPanelUserResize(_ id: WindowId) {

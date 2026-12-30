@@ -68,6 +68,7 @@ public enum Trace {
                 _destinationOverride = newValue
                 isFixtureOverride = newValue?.isFixture ?? false
                 rotationBlocked = false
+                lastStatAt = 0
             }
         }
     }
@@ -105,14 +106,12 @@ public enum Trace {
         let markerPath = (_destinationOverride ?? live).markerPath
         stateLock.unlock()
         let exists = envTraceEnabled || access(markerPath, F_OK) == 0
-        if !exists {
-            stateLock.lock()
-            cachedEnabled = false
-            lastStatAt = now
-            stateLock.unlock()
-            return false
-        }
-        return true
+        stateLock.lock()
+        cachedEnabled = exists
+        lastStatAt = now
+        let active = exists && !rotationBlocked
+        stateLock.unlock()
+        return active
     }
 
     /// A deleted or replaced trace.log is written again under its new inode, as it

@@ -658,6 +658,30 @@ extension SelfTest {
         }
         check(quietGate(), "a fully quiet tick counts toward the backoff streak")
         check(!quietGate(scanReportedChange: true), "a scan that reported change resets the ladder")
+        check(
+            !Engine.shouldObserveTopologyOnReconcileTick(
+                runsScan: false, quiet: true, quietTicks: 5, spaceSwitchPending: false, displaySuspended: false
+            )
+                && Engine.shouldObserveTopologyOnReconcileTick(
+                    runsScan: true, quiet: true, quietTicks: 103, spaceSwitchPending: false, displaySuspended: false
+                )
+                && Engine.shouldObserveTopologyOnReconcileTick(
+                    runsScan: false, quiet: true, quietTicks: 2, spaceSwitchPending: false, displaySuspended: false
+                )
+                && Engine.shouldObserveTopologyOnReconcileTick(
+                    runsScan: false, quiet: true, quietTicks: 20, spaceSwitchPending: true, displaySuspended: false
+                ),
+            "idle skipped reconcile ticks skip redundant SkyLight space topology polling until a scan or state change is due"
+        )
+        check(
+            InputController.pointerTrackingInterval(keyboardOwnsFocus: true, tapRecoveryPending: false, idleTicks: 0) == nil
+                && InputController.pointerTrackingInterval(keyboardOwnsFocus: true, tapRecoveryPending: true, idleTicks: 100) == 0.5
+                && InputController.pointerTrackingInterval(keyboardOwnsFocus: false, tapRecoveryPending: false, idleTicks: 0) == 0.5
+                && InputController.pointerTrackingInterval(keyboardOwnsFocus: false, tapRecoveryPending: false, idleTicks: 4) == 1.0
+                && InputController.pointerTrackingInterval(keyboardOwnsFocus: false, tapRecoveryPending: false, idleTicks: 8) == 2.0
+                && InputController.pointerTrackingInterval(keyboardOwnsFocus: false, tapRecoveryPending: false, idleTicks: 14) == 4.0,
+            "stationary pointer tracking suspends while keyboard owns focus, stays responsive for tap recovery, and backs off when idle"
+        )
         check(!quietGate(repairAttention: true), "pending write repair resets the ladder")
         check(!quietGate(driftForced: true), "the drift bench override keeps full cadence")
         check(!quietGate(externalActivity: true), "an observer event since the last tick resets the ladder")

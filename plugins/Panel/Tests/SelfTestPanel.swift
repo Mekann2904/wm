@@ -62,6 +62,7 @@ extension Feature: PluginSelfTests {
         { test in panelKnownTitleDecidesAtIntake(&test) },
         { test in panelReservedRegionFillIsIdempotent(&test) },
         { test in panelMaximizeCoversTiling(&test) },
+        { test in panelTogglePresizesOffscreenHorizontalScrollColumns(&test) },
         { test in panelSnapshotSurvivesPanelFocus(&test) },
         { test in panelDoesNotAdoptAClaimedWindow(&test) },
         { test in panelPluginClaimsTheRegion(&test) },
@@ -3845,6 +3846,82 @@ func panelMaximizeCoversTiling(_ test: inout SelfTest) {
         cycledWitness != nil && test.near(cycledWitness!.width, 1000 - 16 - 300 - 8),
         "cycling off a maximized panel republishes the tiled frames at the reserved width immediately"
     )
+}
+
+func panelTogglePresizesOffscreenHorizontalScrollColumns(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 1,
+        workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+        frame: Box(x: 0, y: 0, width: 1000, height: 800)
+    )
+    var config = PanelTestConfig()
+    config.visibleColumns = 2
+    config.innerGap = 8
+    config.outerGap = 8
+    config.panel.widthFraction = 0
+    config.panel.width = 300
+    config.panel.apps = [
+        PanelApp(ownerName: "Vivaldi")
+    ]
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
+    let docked = SelfTest.record(
+        windowID: WindowId(90), pid: 222, ownerName: "Vivaldi", title: "",
+        classification: .tiled, frame: Box(x: 999, y: 799, width: 300, height: 784)
+    )
+    fixture.register(docked)
+    let tiledIDs = [WindowId(91), WindowId(92), WindowId(93)]
+    for id in tiledIDs {
+        fixture.register(SelfTest.record(
+            windowID: id, pid: 111, ownerName: "kitty", title: "",
+            classification: .tiled, frame: Box(x: 8, y: 8, width: 488, height: 784)
+        ))
+    }
+    let workspace = fixture.workspaces(for: monitor.id)[0]
+    SelfTest.tile(tiledIDs, in: workspace, policy: LayoutPolicy(visibleColumns: 2))
+    fixture.relayout(monitor, animated: false)
+
+    let fullWidth = (1000.0 - 16 - 8) / 2
+    let reservedWidth = (1000.0 - 16 - 300 - 8 - 8) / 2
+    test.check(
+        fixture.isParked(tiledIDs[2]) && test.near(fixture.lastAppliedFrame(of: tiledIDs[2])?.width ?? 0, fullWidth),
+        "baseline: the third column is parked off-screen at the full-area column width"
+    )
+
+    test.check(controller.setPanel(.on), "panel opens")
+    for id in tiledIDs {
+        let frame = fixture.lastAppliedFrame(of: id) ?? Box()
+        test.check(
+            test.near(frame.width, reservedWidth),
+            "opening the panel pre-sizes column \(id) (including off-screen horizontal scroll) to \(reservedWidth) (got \(frame.width))"
+        )
+    }
+    test.check(fixture.isParked(tiledIDs[2]), "off-screen column stays parked after panel open")
+
+    controller.togglePanelMaximize()
+    for id in tiledIDs {
+        let frame = fixture.lastAppliedFrame(of: id) ?? Box()
+        test.check(
+            test.near(frame.width, fullWidth),
+            "maximizing the panel pre-sizes column \(id) back to \(fullWidth) (got \(frame.width))"
+        )
+    }
+
+    controller.togglePanelMaximize()
+    test.check(
+        test.near(fixture.lastAppliedFrame(of: tiledIDs[2])?.width ?? 0, reservedWidth),
+        "unmaximizing the panel pre-sizes the off-screen column back to \(reservedWidth)"
+    )
+
+    test.check(controller.setPanel(.off), "panel closes")
+    for id in tiledIDs {
+        let frame = fixture.lastAppliedFrame(of: id) ?? Box()
+        test.check(
+            test.near(frame.width, fullWidth),
+            "closing the panel restores column \(id) (including off-screen horizontal scroll) to \(fullWidth) (got \(frame.width))"
+        )
+    }
+    test.check(fixture.isParked(tiledIDs[2]), "off-screen column stays parked after panel close")
 }
 
 func panelSnapshotSurvivesPanelFocus(_ test: inout SelfTest) {

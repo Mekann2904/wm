@@ -470,12 +470,22 @@ extension Engine: KernelInbox {
         let heldFocus = focusedWindowID == id
         if heldFocus { focusArbiter.beginClose(id) }
         let location = tiledAssignment(of: id) ?? floatingAssignment(of: id)
+        let closedWorkspaceID = location.flatMap { loc -> Int? in
+            loc.index >= 0 ? workspaceContext(monitorID: loc.monitor, index: loc.index)?.workspace.id : nil
+        }
         forgetWindow(id)
         if focusedWindowID == id {
             focusedWindowID = nil
         }
         if let monitorID = location?.monitor, let monitor = store.monitor(with: monitorID) {
             pruneEmptyInactiveWorkspaces(on: monitorID)
+            if let closedWorkspaceID,
+                let index = store.index(ofWorkspace: closedWorkspaceID, for: monitorID),
+                index != store.activeWorkspaceIndex(for: monitorID),
+                !suspendedDisplays.contains(monitorID)
+            {
+                park(monitorID: monitorID, workspaceIndex: index)
+            }
             relayout(monitor: monitor, animated: false)
         }
         if heldFocus { focusArbiter.restoreCloseFocus() }

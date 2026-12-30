@@ -46,6 +46,9 @@ final class DropIndicator {
 
     func hide() {
         panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel?.close()
+        panel = nil
     }
 
     private func makePanel() -> NSPanel {
@@ -61,21 +64,31 @@ final class DropIndicator {
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.colorSpace = .sRGB
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = DropIndicatorView(frame: .zero)
         return panel
     }
 }
 
+/// Layer-only outline view so showing a large drop slot allocates no CPU bitmap backing store.
 private final class DropIndicatorView: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        let inset = bounds.insetBy(dx: 1, dy: 1)
-        guard !inset.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor)
-        context.fill(inset)
-        context.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor)
-        context.setLineWidth(2)
-        context.stroke(inset)
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        layer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+        layer.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+        layer.borderWidth = 2
     }
 }
 

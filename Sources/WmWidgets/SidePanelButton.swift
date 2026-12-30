@@ -120,6 +120,7 @@ public final class SidePanelButtonController {
         panel.level = .floating
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.colorSpace = .sRGB
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let view = SidePanelButtonView(frame: .zero)
         view.onToggle = { [weak self] in self?.onToggle?() }
@@ -130,8 +131,24 @@ public final class SidePanelButtonController {
 }
 
 private final class SidePanelButtonView: NSView {
+    private static let hitSurfaceColor = NSColor.black.withAlphaComponent(0.01).cgColor
     var onToggle: (() -> Void)?
     var onScroll: ((Int) -> Void)?
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Self.hitSurfaceColor
+    }
 
     override func mouseDown(with event: NSEvent) {
         onToggle?()
@@ -144,11 +161,5 @@ private final class SidePanelButtonView: NSView {
         } else if delta > 0.5 {
             onScroll?(-1)
         }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(NSColor.black.withAlphaComponent(0.01).cgColor)
-        context.fill(bounds)
     }
 }

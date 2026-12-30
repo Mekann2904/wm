@@ -11,7 +11,6 @@ final class OverviewCoordinator: OverviewPresenting {
     let readConfig: () -> Config
     var config: Config { readConfig() }
     var panels: [MonitorId: OverlayPanel] = [:]
-    private var prewarmedMonitors: Set<MonitorId> = []
     private var displayLink: DisplayTicker?
     private var transitionStart: CFAbsoluteTime?
     private var transitionFrom: Double = 0
@@ -19,6 +18,12 @@ final class OverviewCoordinator: OverviewPresenting {
     private var presentationTimeout: DispatchWorkItem?
     private var allCardsTimeout: DispatchWorkItem?
     private var waitForAllCards = false
+    var awaitingWallpaper = false
+    var wallpaperOverride: ((NSScreen) -> CGImage?)?
+    private var wallpaperPollWork: DispatchWorkItem?
+    var wallpaperPollAttempts = 0
+    private static let wallpaperPollInterval: TimeInterval = 0.02
+    private static let maxWallpaperPollAttempts = 25
     /// The switch an open overlay asked for and waits on, with the end of its wait.
     private(set) var coverWait: (monitor: MonitorId, deadline: CFAbsoluteTime)?
     var coverWaitLimit: CFTimeInterval = 0.5
@@ -138,31 +143,9 @@ final class OverviewCoordinator: OverviewPresenting {
 
     public func prewarm() {
         guard !isOpen else { return }
-        ensurePanels()
-        guard panels.keys.contains(where: { !prewarmedMonitors.contains($0) }) else { return }
+        // Warm CoreText/font metrics without allocating full-screen OverlayPanel IOSurfaces while
+        // the overview is closed; panels are created on demand when open() runs and released on close.
         OverlayView.prewarmTextMetrics()
-        rebuildPlans()
-        for panel in panels.values {
-            panel.alphaValue = 0
-            panel.ignoresMouseEvents = true
-            panel.orderFrontRegardless()
-            if let view = panel.contentView {
-                view.needsDisplay = true
-                view.displayIfNeeded()
-            }
-        }
-        prewarmedMonitors.formUnion(panels.keys)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.prewarmFrameDuration) { [weak self] in
-            guard let self, !self.isOpen else { return }
-            for panel in self.panels.values {
-                // The reveal raises the alpha before CoreAnimation lands its redraw, so a
-                // backing that still holds the warm frame shows it as the first open's first frame.
-                (panel.contentView as? OverlayView)?.forgetDrawing()
-                panel.orderOut(nil)
-                panel.ignoresMouseEvents = false
-                panel.alphaValue = 1
-            }
-        }
     }
 
     public func close(immediate _: Bool = false) {
@@ -176,6 +159,9 @@ final class OverviewCoordinator: OverviewPresenting {
         allCardsTimeout?.cancel()
         allCardsTimeout = nil
         waitForAllCards = false
+        awaitingWallpaper = false
+        wallpaperPollAttempts = 0
+        cancelWallpaperPoll()
         presentationTimeout?.cancel()
         presentationTimeout = nil
         selection = nil
@@ -218,6 +204,9 @@ final class OverviewCoordinator: OverviewPresenting {
         guard isOpen else { return }
         ensurePanels()
         guard isOpen else { return }
+        if awaitingWallpaper {
+            checkWallpaperArrival()
+        }
         let selectionMonitor = selection.flatMap { location(of: $0)?.monitor }
         rebuildPlans()
         reanchorSelection(on: selectionMonitor)
@@ -254,7 +243,42 @@ final class OverviewCoordinator: OverviewPresenting {
         return nil
     }
 
-    private static let prewarmFrameDuration: TimeInterval = 0.05
+    func scheduleWallpaperPoll() {
+        wallpaperPollWork?.cancel()
+        wallpaperPollWork = nil
+        guard isOpen, awaitingWallpaper, wallpaperPollAttempts < Self.maxWallpaperPollAttempts else { return }
+        wallpaperPollAttempts += 1
+        let work = DispatchWorkItem { [weak self] in
+            self?.checkWallpaperArrival()
+        }
+        wallpaperPollWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.wallpaperPollInterval, execute: work)
+    }
+
+    func cancelWallpaperPoll() {
+        wallpaperPollWork?.cancel()
+        wallpaperPollWork = nil
+    }
+
+    func checkWallpaperArrival() {
+        guard isOpen, awaitingWallpaper else { return }
+        guard let presentedID = openMonitorID, let panel = panels[presentedID], let screen = panel.screen else {
+            return
+        }
+        if let image = desktopImage(for: screen) {
+            awaitingWallpaper = false
+            wallpaperPollAttempts = 0
+            cancelWallpaperPoll()
+            (panel.contentView as? OverlayView)?.precomposeBackdrop(image: image, progress: progress)
+            redrawAll()
+        } else if wallpaperPollAttempts < Self.maxWallpaperPollAttempts {
+            scheduleWallpaperPoll()
+        } else {
+            awaitingWallpaper = false
+            wallpaperPollAttempts = 0
+            cancelWallpaperPoll()
+        }
+    }
 
     func closeIfPresentingDisplayGone(alive: Set<MonitorId>) {
         guard isOpen, let id = openMonitorID, !alive.contains(id) else { return }
@@ -270,13 +294,21 @@ final class OverviewCoordinator: OverviewPresenting {
             ?? NSScreen.screens.first?.frame.height ?? 0
 
         closeIfPresentingDisplayGone(alive: alive)
+        guard isOpen else { return }
 
-        for (id, panel) in panels where !alive.contains(id) {
+        // Only allocate a full-screen OverlayPanel for the presenting monitor (or all monitors if
+        // none was singled out), avoiding unused multi-display 16+ MB IOSurfaces.
+        let targetMonitors = openMonitorID.map { id in monitors.filter { $0.id == id } } ?? monitors
+        let needed = Set(targetMonitors.map(\.id))
+
+        for (id, panel) in panels where !needed.contains(id) {
+            (panel.contentView as? OverlayView)?.forgetDrawing()
             panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
             panels[id] = nil
-            prewarmedMonitors.remove(id)
         }
-        for monitor in monitors {
+        for monitor in targetMonitors {
             let frame = monitor.frame
             let screenFrame = NSRect(
                 x: frame.x,
@@ -448,6 +480,9 @@ final class OverviewCoordinator: OverviewPresenting {
         allCardsTimeout?.cancel()
         allCardsTimeout = nil
         waitForAllCards = false
+        awaitingWallpaper = false
+        wallpaperPollAttempts = 0
+        cancelWallpaperPoll()
         presentationTimeout?.cancel()
         presentationTimeout = nil
         let presentedPanels: [OverlayPanel]
@@ -570,11 +605,29 @@ final class OverviewCoordinator: OverviewPresenting {
                 panel.contentView?.needsDisplay = true
             }
         } else if progress <= 0.0 && !isOpen {
-            for panel in panels.values {
-                (panel.contentView as? OverlayView)?.forgetDrawing()
-                panel.orderOut(nil)
-            }
+            releasePanels()
             stopDisplayLink()
         }
+    }
+
+    /// Destroys closed OverlayPanels and flushes CoreAnimation so WindowServer immediately
+    /// reclaims the full-screen CA Whippet Drawable IOSurface (~16 MB per Retina display) and
+    /// layer backing stores instead of keeping them resident while the overview is closed.
+    private func releasePanels() {
+        guard !panels.isEmpty else {
+            plans.removeAll()
+            lastPlansSignature = nil
+            return
+        }
+        for panel in panels.values {
+            (panel.contentView as? OverlayView)?.forgetDrawing()
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
+        panels.removeAll()
+        plans.removeAll()
+        lastPlansSignature = nil
+        CATransaction.flush()
     }
 }

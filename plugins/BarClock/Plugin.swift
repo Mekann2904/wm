@@ -58,14 +58,14 @@ public final class Feature: BarPlugin {
     }
 
     private func armNextTick() {
-        let now = Date()
-        let nanos = Double(Calendar.current.component(.nanosecond, from: now)) / 1_000_000_000
-        let delay = max(0.05, 1 - nanos + 0.02)
+        let now = Date().timeIntervalSinceReferenceDate
+        let fraction = now - floor(now)
+        let delay = max(0.05, 1.0 - fraction + 0.02)
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             self?.refresh()
             self?.armNextTick()
         }
-        timer.tolerance = 0.08
+        timer.tolerance = 0.12
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

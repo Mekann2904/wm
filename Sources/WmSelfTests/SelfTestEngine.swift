@@ -2719,6 +2719,167 @@ extension SelfTest {
               "a resize the app refused warms no snapshot (warmed \(Self.transitions(of: engine).prewarmed))")
     }
 
+    /// Opening or closing a reserved region (the side panel), changing gaps on reload, or
+    /// closing a window in a hidden workspace pre-sizes every affected window immediately:
+    /// off-screen horizontally scrolled columns in the active workspace and every window (visible
+    /// page and off-screen columns) of inactive workspaces, warming slide snapshots whenever
+    /// slides animate even while glides are instant.
+    mutating func relayoutAllPresizesInactiveWorkspacesAndOffscreenColumns() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.visibleColumns = 2
+        config.innerGap = 8
+        config.outerGap = 8
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let transitions = ScriptedTransitions(glidesInstant: true, slidesInstant: false)
+        engine.transitionExtension = transitions
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let region = ScriptedRegion()
+        region.reservation = RegionReservation(
+            monitor: monitor.id, width: 300, open: false, reserves: false, maximized: false, selected: nil
+        )
+        guard let source = engine.serving("region-test", { engine.claim(region: region) }) else {
+            check(false, "fixture: claims the region")
+            return
+        }
+        let activeIDs = (1...3).map { WindowId(994_100 + $0) }
+        let inactiveIDs = (4...6).map { WindowId(994_100 + $0) }
+        let distantID = WindowId(994_107)
+        for id in activeIDs + inactiveIDs + [distantID] {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let first = engine.store.activeWorkspace(for: monitor.id)!
+        first.state = WorkspaceState(columns: activeIDs.map { [$0] }, focused: activeIDs[0])
+        let second = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        second.state = WorkspaceState(columns: inactiveIDs.map { [$0] }, focused: inactiveIDs[0])
+        let secondIndex = engine.store.index(ofWorkspace: second.id, for: monitor.id) ?? 1
+        let third = engine.store.ensureWorkspace(id: 3, for: monitor.id)!
+        third.state = WorkspaceState(columns: [[distantID]], focused: distantID)
+        let thirdIndex = engine.store.index(ofWorkspace: third.id, for: monitor.id) ?? 2
+
+        engine.relayoutAll(animated: false)
+        let fullColumnWidth = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[activeIDs[0]]!.width
+        for id in activeIDs + inactiveIDs {
+            let applied = engine.lastApplied[id] ?? Box()
+            check(near(applied.width, fullColumnWidth),
+                  "baseline: window \(id) starts at full column width (\(applied.width) vs \(fullColumnWidth))")
+        }
+        check(Parker().isParked(engine.lastApplied[activeIDs[2]] ?? Box(), monitors: [monitor]),
+              "baseline: off-screen horizontal-scroll window on active workspace is parked")
+        for id in inactiveIDs {
+            check(Parker().isParked(engine.lastApplied[id] ?? Box(), monitors: [monitor]),
+                  "baseline: inactive workspace window \(id) is parked")
+        }
+        engine.snapshotWarms.removeAll()
+
+        // Open the side panel: reserves width on monitor 1.
+        region.reservation = RegionReservation(
+            monitor: monitor.id, width: 300, open: true, reserves: true, maximized: false, selected: nil
+        )
+        source.relayoutAll(animated: source.transitionsAnimate)
+        let narrowColumnWidth = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[activeIDs[0]]!.width
+        check(narrowColumnWidth < fullColumnWidth - 50,
+              "fixture: opening the region narrows each column (\(narrowColumnWidth) < \(fullColumnWidth))")
+        for id in activeIDs {
+            let applied = engine.lastApplied[id] ?? Box()
+            check(near(applied.width, narrowColumnWidth),
+                  "open panel pre-sizes active workspace window \(id) including off-screen scroll (\(applied.width) vs \(narrowColumnWidth))")
+        }
+        check(Parker().isParked(engine.lastApplied[activeIDs[2]] ?? Box(), monitors: [monitor]),
+              "open panel keeps active off-screen scroll window parked")
+        for id in inactiveIDs {
+            let applied = engine.lastApplied[id] ?? Box()
+            check(near(applied.width, narrowColumnWidth) && Parker().isParked(applied, monitors: [monitor]),
+                  "open panel pre-sizes inactive workspace window \(id) while parked (\(applied.width) vs \(narrowColumnWidth))")
+        }
+        let distantNarrow = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: thirdIndex)[distantID]!.width
+        let distantApplied = engine.lastApplied[distantID] ?? Box()
+        check(near(distantApplied.width, distantNarrow) && Parker().isParked(distantApplied, monitors: [monitor]),
+              "open panel also pre-sizes distant inactive workspace window (\(distantApplied.width) vs \(distantNarrow))")
+        // Even with glidesInstant == true (default), slidesInstant == false warms snapshots for
+        // adjacent workspaces once resizes land, without warming distant workspaces.
+        engine.applier.onWriteResults?((inactiveIDs + [distantID]).compactMap { engine.catalog.records[$0] }, [])
+        check(Set(transitions.prewarmed) == Set(inactiveIDs),
+              "adjacent inactive windows warm slide snapshots with instant glides while distant workspaces do not (warmed \(transitions.prewarmed))")
+
+        // Close the side panel: restores full width across active off-screen and inactive workspaces.
+        region.reservation = RegionReservation(
+            monitor: monitor.id, width: 300, open: false, reserves: false, maximized: false, selected: nil
+        )
+        source.relayoutAll(animated: source.transitionsAnimate)
+        for id in activeIDs + inactiveIDs {
+            let applied = engine.lastApplied[id] ?? Box()
+            check(near(applied.width, fullColumnWidth),
+                  "close panel restores full width for window \(id) (\(applied.width) vs \(fullColumnWidth))")
+        }
+        check(Parker().isParked(engine.lastApplied[activeIDs[2]] ?? Box(), monitors: [monitor]),
+              "close panel keeps active off-screen scroll window parked")
+        for id in inactiveIDs {
+            check(Parker().isParked(engine.lastApplied[id] ?? Box(), monitors: [monitor]),
+                  "close panel keeps inactive workspace window \(id) parked")
+        }
+
+        // Config reload changing gaps (without changing visibleColumns) also pre-sizes inactive workspaces.
+        var widerGap = config
+        widerGap.outerGap = 40
+        engine.reloadConfig(widerGap)
+        let widerGapWidth = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: secondIndex)[inactiveIDs[0]]!.width
+        check(widerGapWidth < fullColumnWidth - 10, "fixture: larger outer gap narrows columns")
+        for id in inactiveIDs {
+            let applied = engine.lastApplied[id] ?? Box()
+            check(near(applied.width, widerGapWidth) && Parker().isParked(applied, monitors: [monitor]),
+                  "reloadConfig gap change pre-sizes inactive window \(id) (\(applied.width) vs \(widerGapWidth))")
+        }
+
+        // Closing windows in an inactive workspace until one remains pre-sizes the lone survivor.
+        engine.windowDestroyedNow(inactiveIDs[2], verifiedListedOwnerPID: .some(nil))
+        engine.windowDestroyedNow(inactiveIDs[1], verifiedListedOwnerPID: .some(nil))
+        let soloWidth = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: secondIndex)[inactiveIDs[0]]!.width
+        let survivor = engine.lastApplied[inactiveIDs[0]] ?? Box()
+        check(near(survivor.width, soloWidth) && Parker().isParked(survivor, monitors: [monitor]),
+              "closing windows in an inactive workspace pre-sizes the remaining window (\(survivor.width) vs \(soloWidth))")
+
+        // Visible windows drain before parked windows on the same application lane even though
+        // a bottom-left park has a smaller x coordinate.
+        let writer = ScriptedWriter()
+        let orderLock = NSLock()
+        var writtenOrder: [WindowId] = []
+        writer.write = { _, record, _ in
+            orderLock.lock()
+            if writtenOrder.last != record.windowID { writtenOrder.append(record.windowID) }
+            orderLock.unlock()
+            return true
+        }
+        let orderedApplier = FrameApplier(writer: writer)
+        let parkedRec = WindowRecord(
+            windowID: WindowId(994_190), pid: 77_101, ownerName: "kitty", title: "parked",
+            classification: .tiled, frame: Box(x: -487, y: 799, width: 488, height: 784)
+        )
+        let visibleRec = WindowRecord(
+            windowID: WindowId(994_191), pid: 77_101, ownerName: "kitty", title: "visible",
+            classification: .tiled, frame: Box(x: 8, y: 8, width: 488, height: 784)
+        )
+        let gate = DispatchSemaphore(value: 0)
+        writer.lane(for: 77_101).async { gate.wait() }
+        orderedApplier.enqueue(
+            parkedRec, frame: Box(x: -333, y: 799, width: 334, height: 784), verifiable: false, background: true
+        )
+        orderedApplier.enqueue(
+            visibleRec, frame: Box(x: 8, y: 8, width: 334, height: 784), verifiable: true, background: false
+        )
+        gate.signal()
+        orderedApplier.flushAndWait()
+        check(writtenOrder == [visibleRec.windowID, parkedRec.windowID],
+              "visible windows drain before parked windows on the same app lane (got \(writtenOrder))")
+    }
+
     mutating func shutdownRestoresAParkedFloatToItsSavedFrame() {
         let monitor = MonitorInfo(
             id: 1,

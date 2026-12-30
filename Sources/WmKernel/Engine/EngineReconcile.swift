@@ -279,7 +279,17 @@ extension Engine {
         runsScan && !sessionSuspended
     }
 
-    package func reconcileScanTick() {
+    package static func shouldObserveTopologyOnReconcileTick(
+        runsScan: Bool,
+        quiet: Bool,
+        quietTicks: Int,
+        spaceSwitchPending: Bool,
+        displaySuspended: Bool
+    ) -> Bool {
+        runsScan || !quiet || quietTicks < 4 || spaceSwitchPending || displaySuspended
+    }
+
+    package func reconcileScanTick(observedTopology: Bool = false) {
         defer { commit(at: .event) }
         let now = clock()
         let extFresh = Engine.externalActivityIsFresh(lastExternalActivityAt, now: now)
@@ -302,17 +312,32 @@ extension Engine {
         }
         let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
         reconcileQuietTicks = step.ticks
+        var topologyFresh = observedTopology
+        if spaceTrackingStarted, !topologyFresh, !sessionSuspended,
+            Engine.shouldObserveTopologyOnReconcileTick(
+                runsScan: step.runsScan,
+                quiet: quiet,
+                quietTicks: step.ticks,
+                spaceSwitchPending: spacePending,
+                displaySuspended: displaySuspended
+            )
+        {
+            observeSpaceTopology()
+            topologyFresh = true
+        }
         guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
             region.settle(now: clock(), changed: false, locations: nil)
             applier.sweepExpired()
-            persistState()
+            if lastPersistedFingerprint != currentPersistFingerprint() {
+                persistState()
+            }
             return
         }
         // A window list query waits for the daemon's pending transactions to
         // commit, and while a glide moves the ring that wait can reach half a
         // second; the next tick scans instead.
         guard !slideInFlight else { return }
-        fullReconcileAsync(topologyFresh: true)
+        fullReconcileAsync(topologyFresh: topologyFresh)
     }
 
     func fullReconcileAsync(topologyFresh: Bool = false) {

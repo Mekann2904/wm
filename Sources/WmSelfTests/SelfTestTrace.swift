@@ -122,6 +122,27 @@ extension SelfTest {
         check(
             descriptors(on: refused.logPath).isEmpty,
             "a refused rotation leaves no descriptor on the trace file")
+        check(
+            !Trace.quickEnabled(),
+            "a refused rotation reports tracing disabled through quickEnabled")
+
+        let cacheDirectory = NSTemporaryDirectory() + "mac-overflow-trace-cache-\(UUID().uuidString)"
+        let cached = Trace.Destination(
+            directory: cacheDirectory, byteCap: 9600, generations: 2, isFixture: false
+        )
+        defer { try? manager.removeItem(atPath: cacheDirectory) }
+        try? manager.createDirectory(atPath: cacheDirectory, withIntermediateDirectories: true)
+        Trace.destinationOverride = cached
+        let withoutMarker = Trace.quickEnabled()
+        let markerCreated = manager.createFile(atPath: cacheDirectory + "/trace.enabled", contents: Data())
+        Trace.destinationOverride = cached
+        let withMarker = Trace.quickEnabled()
+        try? manager.removeItem(atPath: cacheDirectory + "/trace.enabled")
+        let cachedAfterRemoval = Trace.quickEnabled()
+        check(
+            markerCreated && !withoutMarker && withMarker && cachedAfterRemoval,
+            "quickEnabled caches positive marker hits instead of calling access() on every call"
+        )
     }
 
     mutating func traceRefusedWriteKeepsTheCap() {

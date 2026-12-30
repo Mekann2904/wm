@@ -213,16 +213,22 @@ private func lifecycleRules(_ test: inout SelfTest) {
     let kernel = OverviewKernelFixture(displays: [(a, [[991_761]])], pointer: Point(x: 500, y: 400))
     guard let (feature, c) = overviewOn(kernel, &test) else { return }
     test.check(!feature.refreshesWhileOpen, "no overview open, no live refresh")
+    c.prewarm()
+    test.check(c.panels.isEmpty, "prewarm allocates no resident full-screen OverlayPanel")
     c.open()
-    test.check(c.isOpen && feature.refreshesWhileOpen, "an open overview refreshes live")
+    test.check(c.isOpen && feature.refreshesWhileOpen && c.panels.count == 1,
+               "an open overview refreshes live and allocates only the presenting monitor's panel")
     c.close()
-    test.check(!c.isOpen && !feature.refreshesWhileOpen, "a closed overview stops refreshing")
+    test.check(!c.isOpen && !feature.refreshesWhileOpen && c.panels.isEmpty && c.plans.isEmpty,
+               "a closed overview stops refreshing and releases its OverlayPanel and plans")
     c.open()
     feature.stop()
-    test.check(!c.isOpen && !feature.refreshesWhileOpen, "the feature's stop closes the overview")
+    test.check(!c.isOpen && !feature.refreshesWhileOpen && c.panels.isEmpty,
+               "the feature's stop closes the overview and releases panels")
     c.open()
     kernel.restore()
-    test.check(!c.isOpen && !feature.refreshesWhileOpen, "the kernel's restore closes it through the claimant")
+    test.check(!c.isOpen && !feature.refreshesWhileOpen && c.panels.isEmpty,
+               "the kernel's restore closes it through the claimant and releases panels")
 }
 
 /// The `overview` command: a feature without the role fails and says why; one with it
@@ -592,6 +598,60 @@ private func backdropCacheRules(_ test: inout SelfTest) {
         composed > 0 && counted.reads.reads == composed,
         "the compose reads the picture (\(composed) reads) and five draws read it no more (\(counted.reads.reads))"
     )
+
+    // Zero-copy fast path: an sRGB premultiplied BGRA wallpaper matching 1:1 backing pixel density
+    // skips full-screen bitmap duplication and draws pixel-for-pixel identically to drawBackdrop.
+    for scale in [1, 2] {
+        let srcW = 80 * scale
+        let srcH = side * scale
+        guard let srgbContext = CGContext(
+            data: nil, width: srcW, height: srcH, bitsPerComponent: 8, bytesPerRow: srcW * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else {
+            test.check(false, "sRGB panorama fixture context builds")
+            continue
+        }
+        // Distinct colors in all four quadrants + left/right margins to verify orientation and crop.
+        let margin = (srcW - side * scale) / 2
+        let halfW = (side * scale) / 2
+        let halfH = srcH / 2
+        let fills: [(CGRect, (CGFloat, CGFloat, CGFloat))] = [
+            (CGRect(x: 0, y: 0, width: margin, height: srcH), (1, 0, 1)),
+            (CGRect(x: srcW - margin, y: 0, width: margin, height: srcH), (0, 1, 1)),
+            (CGRect(x: margin, y: halfH, width: halfW, height: halfH), (1, 0, 0)),
+            (CGRect(x: margin + halfW, y: halfH, width: halfW, height: halfH), (0, 1, 0)),
+            (CGRect(x: margin, y: 0, width: halfW, height: halfH), (0, 0, 1)),
+            (CGRect(x: margin + halfW, y: 0, width: halfW, height: halfH), (1, 1, 0)),
+        ]
+        for (rect, c) in fills {
+            srgbContext.setFillColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+            srgbContext.fill(rect)
+        }
+        guard let srgbWallpaper = srgbContext.makeImage() else {
+            test.check(false, "sRGB panorama fixture image builds")
+            continue
+        }
+        let directCanvas = canvas()
+        directCanvas.context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        OverviewAppearance.drawBackdrop(
+            srgbWallpaper, in: bounds, backingScale: CGFloat(scale), progress: 1, context: directCanvas.context
+        )
+        var zeroCopy = OverviewAppearance.BackdropCache()
+        zeroCopy.update(
+            to: .init(
+                picture: srgbWallpaper, size: bounds.size, scale: CGFloat(scale),
+                opacity: OverviewAppearance.backdropOpacity(progress: 1)
+            )
+        )
+        let copiedCanvas = canvas()
+        copiedCanvas.context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        zeroCopy.draw(in: bounds, context: copiedCanvas.context)
+        test.check(
+            zeroCopy.isZeroCopy && directCanvas.bytes.elementsEqual(copiedCanvas.bytes),
+            "at scale \(scale) a 1:1 sRGB BGRA wallpaper uses zero-copy crop and matches drawBackdrop pixel for pixel"
+        )
+    }
 }
 
 /// The reads of one counted picture and the pixels its provider hands out.
@@ -872,6 +932,15 @@ private func refreshAfterRebuildRules(_ test: inout SelfTest) {
     let changed = c.redrawCount
     c.refresh()
     test.check(c.redrawCount == changed, "the refresh after a workspace change redraws nothing (redraws \(c.redrawCount - changed))")
+    if let panel = c.panels[a.id], panel.screen != nil {
+        test.check(c.awaitingWallpaper, "an open overview with an uncached wallpaper awaits its decode")
+        let beforeArrival = c.redrawCount
+        let picture = backdropQuadrants(width: 32, height: 32)
+        c.wallpaperOverride = { _ in picture }
+        c.checkWallpaperArrival()
+        test.check(!c.awaitingWallpaper && c.redrawCount == beforeArrival + 1,
+                   "when a deferred wallpaper finishes decoding, the overview redraws once")
+    }
 }
 
 private func dragEndsAtCloseRules(_ test: inout SelfTest) {

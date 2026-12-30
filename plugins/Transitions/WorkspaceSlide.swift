@@ -87,6 +87,7 @@ final class WorkspaceSlide {
 
     private static let shareableTTL: CFTimeInterval = 1.0
     private static var shareableCache: (at: CFAbsoluteTime, windows: [WindowId: SCWindow], displays: [SCDisplay])?
+    private static var shareableCleanupWork: DispatchWorkItem?
     private static let shareableLock = NSLock()
 
     /// The windows and the displays of one ask, held for `shareableTTL`.
@@ -102,7 +103,21 @@ final class WorkspaceSlide {
             content.windows.map { (WindowId($0.windowID), $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        shareableLock.withLock { shareableCache = (CFAbsoluteTimeGetCurrent(), windows, content.displays) }
+        let capturedAt = CFAbsoluteTimeGetCurrent()
+        shareableLock.withLock {
+            shareableCache = (capturedAt, windows, content.displays)
+            shareableCleanupWork?.cancel()
+            let work = DispatchWorkItem {
+                shareableLock.withLock {
+                    if let current = shareableCache, CFAbsoluteTimeGetCurrent() - current.at >= shareableTTL {
+                        shareableCache = nil
+                    }
+                    shareableCleanupWork = nil
+                }
+            }
+            shareableCleanupWork = work
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + shareableTTL + 0.25, execute: work)
+        }
         return (windows, content.displays)
     }
 
@@ -175,11 +190,37 @@ final class WorkspaceSlide {
             guard rect.width > 1, rect.height > 1,
                 rect.minX >= 0, rect.minY >= 0,
                 !clipped.isNull, rect.maxX - clipped.maxX <= 1, rect.maxY - clipped.maxY <= 1,
-                let window = image.cropping(to: clipped)
+                let subimage = image.cropping(to: clipped)
             else { continue }
-            cropped.append((entry, window))
+            // Detach the cropped sub-image into its own bitmap so caching it never retains the
+            // full-display CGDataProvider (~16-24 MB per display capture).
+            cropped.append((entry, detachCroppedImage(subimage)))
         }
         return cropped
+    }
+
+    private static let snapshotColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let snapshotBitmapInfo =
+        CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
+    private static func detachCroppedImage(_ image: CGImage) -> CGImage {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0,
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: snapshotColorSpace,
+                bitmapInfo: snapshotBitmapInfo
+            )
+        else { return image }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
     }
 
     /// Where an entry's snapshot is read first. The display's capture holds whatever is on
@@ -323,11 +364,24 @@ final class WorkspaceSlide {
         !entry.from.overlaps(viewport)
     }
 
-    static var snapshotByteCap = 64 << 20
+    static var snapshotByteCap = 16 << 20
     private static var snapshotCache: [WindowId: (size: CGSize, image: CGImage, bytes: Int)] = [:]
     private static var snapshotOrder: [WindowId] = []
     private static var snapshotBytes = 0
     private static let snapshotLock = NSLock()
+
+    static func clearSnapshots() {
+        prewarmLock.lock()
+        pendingPrewarmWork?.cancel()
+        pendingPrewarmWork = nil
+        pendingPrewarmIDs.removeAll()
+        prewarmLock.unlock()
+        snapshotLock.lock()
+        snapshotCache.removeAll()
+        snapshotOrder.removeAll()
+        snapshotBytes = 0
+        snapshotLock.unlock()
+    }
 
     static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
         snapshotLock.lock()
@@ -367,18 +421,39 @@ final class WorkspaceSlide {
         }
     }
 
+    private static var pendingPrewarmIDs: Set<WindowId> = []
+    private static var pendingPrewarmWork: DispatchWorkItem?
+    private static let prewarmLock = NSLock()
+    private static let prewarmCoalesceDelay: CFTimeInterval = 0.05
+
     /// The warm follows a resize that just landed, and the held list of windows may be a second
     /// old: it would ask for the size before the resize, and find the snapshot of that size. The
-    /// list is dropped first, so the warm reads the frames the resize wrote.
+    /// list is dropped first, so the warm reads the frames the resize wrote. Calls arriving in a
+    /// burst coalesce into one window-list read and capture pass.
     static func prewarmSnapshots(of windows: [WindowId]) {
         guard !windows.isEmpty else { return }
-        let blank = Box(x: 0, y: 0, width: 0, height: 0)
-        Task(priority: .utility) {
-            _ = try? await withDeadline(0.5) {
-                try await captureSnapshots(
-                    windows.map { Entry(id: $0, from: blank, to: blank) }, rereadList: true)
+        prewarmLock.lock()
+        pendingPrewarmIDs.formUnion(windows)
+        pendingPrewarmWork?.cancel()
+        let work = DispatchWorkItem {
+            prewarmLock.lock()
+            let batch = Array(pendingPrewarmIDs)
+            pendingPrewarmIDs.removeAll()
+            pendingPrewarmWork = nil
+            prewarmLock.unlock()
+            guard !batch.isEmpty else { return }
+            let blank = Box(x: 0, y: 0, width: 0, height: 0)
+            Task(priority: .utility) {
+                _ = try? await withDeadline(0.5) {
+                    try await captureSnapshots(
+                        batch.map { Entry(id: $0, from: blank, to: blank) }, rereadList: true)
+                }
             }
         }
+        pendingPrewarmWork = work
+        prewarmLock.unlock()
+        DispatchQueue.global(qos: .utility).asyncAfter(
+            deadline: .now() + prewarmCoalesceDelay, execute: work)
     }
 
     func finishNow() {
@@ -411,13 +486,19 @@ final class WorkspaceSlide {
         activeCompletion = nil
     }
 
-    /// Hides the panel that showed the slide and empties it. The panel stays for the next slide,
-    /// and without this it held a whole display's capture until then.
+    /// Hides and destroys the panel that showed the slide so an idle daemon retains no
+    /// full-display backing store between workspace transitions.
     private func dropPresentedPanel() {
         guard let panel = presentedPanel else { return }
         panel.orderOut(nil)
         panel.contentView?.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        panel.contentView = nil
+        panel.close()
+        for (id, existing) in panels where existing === panel {
+            panels[id] = nil
+        }
         presentedPanel = nil
+        CATransaction.flush()
     }
 
     private func finishActive() {
@@ -514,22 +595,10 @@ final class WorkspaceSlide {
     }
 
     func prewarm(monitors: [MonitorInfo]) {
+        // Warm only the wallpaper decode for animated slides; slide panels are created on demand
+        // and destroyed when the slide lands so idle displays hold no full-screen IOSurface.
         for monitor in monitors {
             _ = desktopImage(monitor)
-            let panel = panel(for: monitor, cover: monitor.workArea)
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-            if let view = panel.contentView {
-                view.needsDisplay = true
-                view.displayIfNeeded()
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            guard let self else { return }
-            for panel in self.panels.values {
-                if self.presentedPanel !== panel { panel.orderOut(nil) }
-                panel.alphaValue = 1
-            }
         }
     }
 
@@ -537,6 +606,9 @@ final class WorkspaceSlide {
         for (id, panel) in panels where !alive.contains(id) {
             if presentedPanel === panel { presentedPanel = nil }
             panel.orderOut(nil)
+            panel.contentView?.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+            panel.contentView = nil
+            panel.close()
             panels[id] = nil
         }
     }
@@ -564,6 +636,7 @@ final class WorkspaceSlide {
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.colorSpace = .sRGB
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
         view.wantsLayer = true

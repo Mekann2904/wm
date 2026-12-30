@@ -17,6 +17,11 @@ package final class InputController: InputExtensionClaiming {
     private var mainStallObserver: CFRunLoopObserver?
     private var mainTurnStartedAt: CFAbsoluteTime = 0
     private var pointerTimer: Timer?
+    private var pointerIdleTicks = 0
+    private var expectedPointerInterval: TimeInterval? = 0.5
+    private var lastTrackedPoint: Point?
+    private var lastTrackedFocus: WindowId?
+    private var lastTrackedLayoutGeneration: UInt = 0
     private var keyboardOwnsFocus = false
     private var optionTapTimer: Timer?
     private var tapRecovery = TapRecovery()
@@ -37,8 +42,13 @@ package final class InputController: InputExtensionClaiming {
     }
 
     package func noteFrontmostApplication(bundleIdentifier: String?, executableName: String?) {
+        let wasOverlay = systemGestureOverlayActive
+        let wasLauncher = standaloneLauncherActive
         systemGestureOverlayActive = bundleIdentifier == "com.apple.dock"
         standaloneLauncherActive = executableName == "mac-launcher"
+        if (wasOverlay && !systemGestureOverlayActive) || (wasLauncher && !standaloneLauncherActive) {
+            wakePointerTracking()
+        }
     }
     private var activationObserver: NSObjectProtocol?
     package weak var engine: Engine?
@@ -235,23 +245,69 @@ package final class InputController: InputExtensionClaiming {
         mainTurnStartedAt = 0
     }
 
+    package static func pointerTrackingInterval(
+        keyboardOwnsFocus: Bool,
+        tapRecoveryPending: Bool,
+        idleTicks: Int
+    ) -> TimeInterval? {
+        if tapRecoveryPending { return 0.5 }
+        if keyboardOwnsFocus { return nil }
+        if idleTicks < 4 { return 0.5 }
+        if idleTicks < 8 { return 1.0 }
+        if idleTicks < 14 { return 2.0 }
+        return 4.0
+    }
+
+    private func applyPointerSchedule(interval: TimeInterval?) {
+        expectedPointerInterval = interval
+        guard let timer = pointerTimer, timer.isValid else { return }
+        if let interval {
+            timer.tolerance = min(1.0, interval * 0.25)
+            timer.fireDate = Date(timeIntervalSinceNow: interval)
+        } else {
+            previousTick = nil
+            timer.fireDate = .distantFuture
+        }
+    }
+
+    private func wakePointerTracking() {
+        pointerIdleTicks = 0
+        guard expectedPointerInterval != 0.5 else { return }
+        previousTick = nil
+        applyPointerSchedule(interval: 0.5)
+    }
+
+    private func suspendPointerTrackingIfKeyboardOwnsFocus() {
+        guard keyboardOwnsFocus, !tapRecovery.isPending, expectedPointerInterval != nil else { return }
+        applyPointerSchedule(interval: nil)
+    }
+
     /// The daemon's stationary pointer tracking: a tick focuses the window under the pointer
     /// unless a button is down, a drag runs or the arbitration holds the focus.
     @discardableResult
     package func startPointerTracking(engine: Engine) -> Timer {
         pointerTimer?.invalidate()
         previousTick = nil
+        pointerIdleTicks = 0
+        lastTrackedPoint = nil
+        lastTrackedFocus = nil
+        lastTrackedLayoutGeneration = 0
+        expectedPointerInterval = 0.5
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak engine] _ in
             guard let self else { return }
             let now = DispatchTime.now()
-            if let previous = self.previousTick, now >= previous + .milliseconds(800) {
+            if self.expectedPointerInterval == 0.5,
+                let previous = self.previousTick,
+                now >= previous + .milliseconds(1000)
+            {
                 let gap = (now.uptimeNanoseconds - previous.uptimeNanoseconds) / 1_000_000
                 let line = "[wm] input timer gap=\(gap)ms at \(Self.tapTimestamp())\n"
                 FileHandle.standardError.write(Data(line.utf8))
             }
             self.previousTick = now
             self.attemptTapRecovery()
-            guard let engine,
+            var active = self.tapRecovery.isPending
+            if let engine,
                 !self.keyboardOwnsFocus,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
@@ -259,8 +315,33 @@ package final class InputController: InputExtensionClaiming {
                 !engine.platform.mouseButtonDown,
                 !engine.changes.hasActiveDrags,
                 let point = engine.pointerLocation()
-            else { return }
-            engine.focusWindow(at: point)
+            {
+                let focusedBefore = engine.focusedWindowID
+                let layoutBefore = engine.layoutGeneration
+                let changed = point != self.lastTrackedPoint
+                    || focusedBefore != self.lastTrackedFocus
+                    || layoutBefore != self.lastTrackedLayoutGeneration
+                let refocused = engine.focusWindow(at: point) != nil
+                self.lastTrackedPoint = point
+                self.lastTrackedFocus = engine.focusedWindowID
+                self.lastTrackedLayoutGeneration = engine.layoutGeneration
+                if changed || refocused { active = true }
+            } else if let engine, !self.keyboardOwnsFocus,
+                engine.focusArbiter.shouldSuppressPointerTracking()
+                    || engine.platform.mouseButtonDown
+                    || engine.changes.hasActiveDrags
+            {
+                active = true
+            }
+            self.pointerIdleTicks = active ? 0 : self.pointerIdleTicks + 1
+            let next = Self.pointerTrackingInterval(
+                keyboardOwnsFocus: self.keyboardOwnsFocus,
+                tapRecoveryPending: self.tapRecovery.isPending,
+                idleTicks: self.pointerIdleTicks
+            )
+            if next == nil || next != self.expectedPointerInterval || next != 0.5 {
+                self.applyPointerSchedule(interval: next)
+            }
         }
         timer.tolerance = 0.15
         pointerTimer = timer
@@ -276,6 +357,11 @@ package final class InputController: InputExtensionClaiming {
         stopMainStallObserver()
         pointerTimer?.invalidate()
         pointerTimer = nil
+        pointerIdleTicks = 0
+        expectedPointerInterval = nil
+        lastTrackedPoint = nil
+        lastTrackedFocus = nil
+        lastTrackedLayoutGeneration = 0
         tapRecovery.cancel()
         forgetChords()
         overviewZoneArmed = true
@@ -337,6 +423,7 @@ package final class InputController: InputExtensionClaiming {
             forgetChords()
             if tap != nil {
                 tapRecovery.begin()
+                wakePointerTracking()
                 attemptTapRecovery()
             }
             return true
@@ -376,6 +463,7 @@ package final class InputController: InputExtensionClaiming {
             return true
         case .keyDown:
             keyboardOwnsFocus = true
+            suspendPointerTrackingIfKeyboardOwnsFocus()
             let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
             if flags.contains(.maskCommand), !flags.contains(.maskAlternate),
@@ -441,11 +529,13 @@ package final class InputController: InputExtensionClaiming {
             return true
         case .leftMouseDragged:
             keyboardOwnsFocus = false
+            wakePointerTracking()
             let dragged = event.location
             engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y), dragged: true)
             return true
         case .mouseMoved:
             keyboardOwnsFocus = false
+            wakePointerTracking()
             let location = event.location
             let point = Point(x: location.x, y: location.y)
             engine?.notePointerEvent(point)
@@ -551,6 +641,7 @@ package final class InputController: InputExtensionClaiming {
     /// lets go of the focus it held.
     package func noteClick(at point: Point) {
         keyboardOwnsFocus = false
+        wakePointerTracking()
         engine?.notePointerEvent(point)
         engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
         keyPanelInput?.releaseFocusHold()

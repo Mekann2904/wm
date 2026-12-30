@@ -138,6 +138,13 @@ final class OverlayView: NSView {
             opacity: OverviewAppearance.backdropOpacity(progress: progress)
         )
         guard backdrop.key != key, pendingBackdrop?.key != key else { return }
+        // Fast path: 1:1 sRGB BGRA wallpapers resolve zero-copy synchronously without
+        // dispatching a background thread or allocating a 16 MB duplicate bitmap.
+        if let direct = OverviewAppearance.BackdropCache.directBackdrop(key) {
+            pendingBackdrop = nil
+            backdrop.adopt(key: key, bitmap: direct, zeroCopy: true)
+            return
+        }
         let pending = PendingBackdrop(key: key)
         pending.group.enter()
         pendingBackdrop = pending

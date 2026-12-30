@@ -257,6 +257,7 @@ final class Animator {
         }
         finish(on: monitor, except: carried)
         guard !entries.isEmpty, duration > 0 else {
+            stopTickerIfIdle()
             for entry in entries {
                 _ = apply(entry, entry.to, monitor)
             }
@@ -298,6 +299,7 @@ final class Animator {
         for id in Array(current.keys) where monitor == nil || monitor == id {
             finish(on: id, except: windowIDs)
         }
+        stopTickerIfIdle()
     }
 
     func finishOtherKinds(than kind: Kind, on monitor: MonitorId? = nil) {
@@ -305,7 +307,17 @@ final class Animator {
         for (id, animation) in Array(current) where (monitor == nil || monitor == id) && animation.kind != kind {
             finish(on: id)
         }
+        stopTickerIfIdle()
     }
+
+    private func stopTickerIfIdle() {
+        if current.isEmpty, running {
+            running = false
+            ticker.stop()
+        }
+    }
+
+    var isTickerRunning: Bool { running }
 
     private func scheduleCompletion(_ animation: Animation) {
         DispatchQueue.main.async {

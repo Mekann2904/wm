@@ -59,6 +59,7 @@ package final class Engine {
     /// A body that re-enters the preview path must not report inside its own report.
     var reportingDropTarget = false
     package lazy var stateWriter = StateWriter()
+    var lastPersistedFingerprint: PersistFingerprint?
 
     package struct PinnedPlacement {
         package var monitor: MonitorId
@@ -223,7 +224,7 @@ package final class Engine {
 
     package var lastLayoutBoxes: [WindowId: Box] = [:]
     var lastPublishedViewport: [MonitorId: Double] = [:]
-    private(set) var layoutGeneration: UInt = 0
+    package private(set) var layoutGeneration: UInt = 0
     package var frameEvidenceVersion: UInt = 0
     /// The layout boxes of the last follow-mouse probe, rebuilt when its key changes. Only the
     /// boxes are memoised: a float's frame moves with no layout change and no frame-evidence
@@ -394,7 +395,7 @@ package final class Engine {
             let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
             self.gaveUpWrites.formUnion(identified.map(\.windowID))
             self.snapshotWarms.subtract(identified.map(\.windowID))
-            if !warmed.isEmpty, self.transitionsAnimate, let transitions = self.transitionExtension {
+            if !warmed.isEmpty, self.slidesAnimate, let transitions = self.transitionExtension {
                 transitions.prewarmSnapshots(of: warmed)
             }
             guard failed.isEmpty || !self.platform.sessionIsBlind else { return }
@@ -436,14 +437,13 @@ package final class Engine {
         startSpaceTracking()
         restoreOrRebuild()
 
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] timer in
             guard let self else { return }
             Trace.Metrics.flushIfDue()
-            if !self.sessionSuspended {
-                self.observeSpaceTopology()
-            }
             guard !self.slideInFlight else {
+                if !self.sessionSuspended { self.observeSpaceTopology() }
                 self.reconcileQuietTicks = 0
+                timer.tolerance = 0.25
                 return
             }
             guard !Engine.shouldDeferReconcile(
@@ -452,10 +452,13 @@ package final class Engine {
                     || self.displayWork.values.contains { $0.pan.pending }
                     || self.changes.hasActiveDrags
             ) else {
+                if !self.sessionSuspended { self.observeSpaceTopology() }
                 self.reconcileQuietTicks = 0
+                timer.tolerance = 0.25
                 return
             }
             self.reconcileScanTick()
+            timer.tolerance = self.reconcileQuietTicks >= 4 ? 0.5 : 0.25
         }
         timer.tolerance = 0.25
         reconcileTimer = timer
@@ -930,9 +933,21 @@ package final class Engine {
         )
     }
 
+    /// Parks every inactive workspace of `monitor` so its windows take the sizes the current
+    /// layout gives them now (both visible pages and off-screen horizontally scrolled columns),
+    /// rather than resizing on the switch or pan that shows them.
+    package func parkInactiveWorkspaces(on monitor: MonitorInfo) {
+        guard !suspendedDisplays.contains(monitor.id) else { return }
+        let shown = store.activeWorkspaceIndex(for: monitor.id)
+        for index in store.workspaces(for: monitor.id).indices where index != shown {
+            park(monitorID: monitor.id, workspaceIndex: index)
+        }
+    }
+
     package func relayoutAll(animated: Bool) {
         for monitor in store.monitors {
             relayout(monitor: monitor, animated: animated)
+            parkInactiveWorkspaces(on: monitor)
         }
         refreshCaptureWanted()
     }
@@ -1035,10 +1050,7 @@ package final class Engine {
             prewarm: store.monitors.filter { affected.contains($0.id) }
         )
         for monitor in store.monitors where affected.contains(monitor.id) && !suspendedDisplays.contains(monitor.id) {
-            let active = store.activeWorkspaceIndex(for: monitor.id)
-            for index in store.workspaces(for: monitor.id).indices where index != active {
-                park(monitorID: monitor.id, workspaceIndex: index)
-            }
+            parkInactiveWorkspaces(on: monitor)
             relayout(monitor: monitor, animated: false)
         }
         askOverlay { $0.refresh() }
@@ -1106,15 +1118,6 @@ package final class Engine {
             }
         }
         relayoutAll(animated: false)
-        if columnsChanged {
-            // The workspaces not shown take the new column count now, not on the switch that shows them.
-            for monitor in store.monitors where visibleColumnsByDisplay[monitor.display] == nil {
-                let shown = store.activeWorkspaceIndex(for: monitor.id)
-                for index in store.workspaces(for: monitor.id).indices where index != shown {
-                    park(monitorID: monitor.id, workspaceIndex: index)
-                }
-            }
-        }
     }
 
     package func workspaceContext(

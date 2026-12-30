@@ -165,10 +165,13 @@ final class TransitionController: TransitionExtension {
 
     func displaysChanged(keeping monitors: Set<MonitorId>, prewarm changed: [MonitorInfo]) {
         proxy.prune(keeping: monitors)
-        proxy.prewarm(monitors: changed)
+        if !slidesInstant {
+            proxy.prewarm(monitors: changed)
+        }
     }
 
     func prewarm(monitors: [MonitorInfo]) {
+        guard !slidesInstant else { return }
         proxy.prewarm(monitors: monitors)
     }
 
@@ -184,5 +187,9 @@ final class TransitionController: TransitionExtension {
         animator.finishAllNow()
         self.windowsMove = windowsMove
         animator = Self.makeAnimator(operations: operations, refits: refits, duration: duration, easing: easing)
+        if slidesInstant {
+            proxy.prune(keeping: [])
+            WorkspaceSlide.clearSnapshots()
+        }
     }
 }

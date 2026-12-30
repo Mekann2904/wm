@@ -418,6 +418,132 @@ extension SelfTest {
         ApplicationLane.retire(pid: pid)
     }
 
+    /// Closing the last window of a regular application terminates it gracefully instead of
+    /// leaving a windowless process behind; other windows in either the catalog or AX, unreadable
+    /// AX lists, and keep-alive apps (such as Finder) fall back to pressing the close button.
+    mutating func closeTerminatesOnLastWindow() {
+        let monitor = Self.isolatedDisplay(902, x: 110_000)
+        let pid: pid_t = 998_401
+        func world(withExtraCatalogWindow: Bool = false, emptyCatalog: Bool = false) -> (
+            Engine, ScriptedPlatform, ScriptedWriter, WindowRecord
+        ) {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            let platform = Self.scriptedPlatform(of: engine)
+            let writer = Self.scriptedWriter(of: engine)
+            let first = Self.isolatedRecord(998_411, on: monitor, space: 7, pid: pid)
+            let second = Self.isolatedRecord(998_412, on: monitor, space: 7, pid: pid)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            if !emptyCatalog {
+                engine.catalog.register(first)
+                if withExtraCatalogWindow {
+                    engine.catalog.register(second)
+                    workspace.state = WorkspaceState(
+                        columns: [[first.windowID], [second.windowID]], focused: first.windowID)
+                } else {
+                    workspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+                }
+                engine.focusedWindowID = first.windowID
+            }
+            platform.frontmost = { pid }
+            platform.focusedWindowID = { _ in emptyCatalog ? nil : first.windowID }
+            platform.applicationWindowIDs = { _ in emptyCatalog ? [] : [first.windowID] }
+            platform.terminableApplication = { _ in true }
+            platform.runningApplication = { _ in true }
+            writer.pressClose = { _, _ in true }
+            writer.terminate = { _ in true }
+            return (engine, platform, writer, first)
+        }
+        func settle(_ writer: ScriptedWriter) {
+            writer.lane(for: pid).sync {}
+            Self.drainMainQueue()
+            writer.lane(for: pid).sync {}
+            Self.drainMainQueue()
+        }
+
+        // 1. Last window of a regular app -> terminates instead of pressing close.
+        var (engine, platform, writer, first) = world()
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates == [pid] && writer.closes.isEmpty
+                && engine.focusArbiter.closingWindow == first.windowID,
+            "close-last: last window terminates the app (terminates=\(writer.terminates), closes=\(writer.closes))"
+        )
+
+        // 2. Another window exists in the catalog (e.g. parked on another workspace), even if AX lists only one.
+        (engine, platform, writer, first) = world(withExtraCatalogWindow: true)
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates.isEmpty && writer.closes.count == 1 && writer.closes.first?.window == first.windowID,
+            "close-last: extra catalog window presses close without terminating"
+        )
+
+        // 3. Another window exists on AX (untracked/dialog window).
+        (engine, platform, writer, first) = world()
+        platform.applicationWindowIDs = { _ in [first.windowID, 998_499] }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates.isEmpty && writer.closes.count == 1,
+            "close-last: extra AX window presses close without terminating"
+        )
+
+        // 4. AX window list could not be read -> safe fallback to pressClose.
+        (engine, platform, writer, first) = world()
+        platform.applicationWindowIDs = { _ in nil }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates.isEmpty && writer.closes.count == 1,
+            "close-last: unreadable AX window list falls back to pressClose"
+        )
+
+        // 5. Keep-alive app (e.g. Finder) -> never terminated, presses close instead.
+        (engine, platform, writer, first) = world()
+        platform.terminableApplication = { _ in false }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates.isEmpty && writer.closes.count == 1,
+            "close-last: non-terminable app presses close without terminating"
+        )
+
+        // 6. Terminate refused -> falls back to pressClose.
+        (engine, platform, writer, first) = world()
+        writer.terminate = { _ in false }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates == [pid] && writer.closes.count == 1,
+            "close-last: refused terminate falls back to pressClose"
+        )
+
+        // 7. Windowless frontmost regular app -> terminates directly.
+        (engine, platform, writer, first) = world(emptyCatalog: true)
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates == [pid] && writer.closes.isEmpty,
+            "close-last: windowless regular app terminates on close"
+        )
+
+        // 8. Windowless non-terminable app (e.g. Finder desktop) -> ignored.
+        (engine, platform, writer, first) = world(emptyCatalog: true)
+        platform.terminableApplication = { _ in false }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(
+            writer.terminates.isEmpty && writer.closes.isEmpty,
+            "close-last: windowless non-terminable app is not terminated"
+        )
+
+        writer.lane(for: pid).sync {}
+        ApplicationLane.retire(pid: pid)
+    }
+
     mutating func createdAdoptionIdempotence() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

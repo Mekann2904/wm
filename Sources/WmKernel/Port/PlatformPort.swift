@@ -139,6 +139,12 @@ package protocol PlatformPort: AnyObject {
     func isApplicationRunning(_ pid: pid_t) -> Bool
     /// The window the application `pid` names focused, read where the caller stands; nil when it names none.
     func focusedWindowID(ofApplication pid: pid_t) -> WindowId?
+    /// The real window IDs the application `pid` currently lists on its accessibility tree, read where
+    /// the caller stands; nil when the application could not be queried.
+    func applicationWindowIDs(ofApplication pid: pid_t) -> Set<WindowId>?
+    /// Whether the application `pid` may be terminated when closing its last window (regular desktop
+    /// applications outside keep-alive processes such as Finder).
+    func canTerminateOnLastWindowClose(pid: pid_t) -> Bool
 }
 
 

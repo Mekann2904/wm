@@ -51,6 +51,8 @@ package final class ScriptedPlatform {
     /// unlabelled argument would find the conformance, which calls the table, and never return.
     package var runningApplication: (pid_t) -> Bool = { _ in false }
     package var focusedWindowID: (pid_t) -> WindowId? = { _ in nil }
+    package var applicationWindowIDs: (pid_t) -> Set<WindowId>? = { _ in nil }
+    package var terminableApplication: (pid_t) -> Bool = { _ in true }
     package var systemPrompt: (pid_t) -> Bool = { _ in false }
     package var brokerPath: String?
     package var missingPermissionLine: (PermissionBroker.Permission) -> String = {
@@ -109,6 +111,8 @@ extension ScriptedPlatform: PlatformPort {
     package func reportedFrame(of record: WindowRecord) -> Box? { reportedFrame(record) }
     package func isApplicationRunning(_ pid: pid_t) -> Bool { runningApplication(pid) }
     package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? { focusedWindowID(pid) }
+    package func applicationWindowIDs(ofApplication pid: pid_t) -> Set<WindowId>? { applicationWindowIDs(pid) }
+    package func canTerminateOnLastWindowClose(pid: pid_t) -> Bool { terminableApplication(pid) }
     package func isSystemPrompt(pid: pid_t) -> Bool { systemPrompt(pid) }
     package var permissionBrokerPath: String? { brokerPath }
     package func permissionMissingLine(for permission: PermissionBroker.Permission) -> String {

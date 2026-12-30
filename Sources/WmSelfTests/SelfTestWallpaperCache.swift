@@ -512,6 +512,33 @@ extension SelfTest {
             ) == 1024,
             "the cover of a picture with the detail stays below its native size"
         )
+        if let normalized = WallpaperCache.decode(
+            url: URL(fileURLWithPath: bigPath), pixelSize: CGSize(width: 512, height: 256)
+        ) {
+            let raw = normalized.bitmapInfo.rawValue
+            check(
+                normalized.bitsPerComponent == 8 && normalized.bitsPerPixel == 32
+                    && raw & CGBitmapInfo.alphaInfoMask.rawValue == CGImageAlphaInfo.premultipliedFirst.rawValue
+                    && raw & CGBitmapInfo.byteOrderMask.rawValue == CGBitmapInfo.byteOrder32Little.rawValue
+                    && normalized.colorSpace == CGColorSpace(name: CGColorSpace.sRGB),
+                "decoded wallpaper is normalized to sRGB premultiplied BGRA to avoid CG color-conversion copies"
+            )
+        }
+        var evictDecodes = 0
+        let evictable = WallpaperCache { _, _ in
+            evictDecodes += 1
+            return wallpaperCacheProbeImage(width: 16, height: 16)
+        }
+        let req = WallpaperCache.Request(
+            url: URL(fileURLWithPath: bigPath), modifiedAt: nil, pixelSize: CGSize(width: 16, height: 16)
+        )
+        _ = evictable.image(for: req)
+        check(evictable.cachedByteCount > 0, "cached wallpaper tracks its byte footprint")
+        evictable.evictAll()
+        check(evictable.cachedByteCount == 0 && evictable.cachedImage(for: req) == nil,
+              "evictAll releases decoded wallpapers")
+        _ = evictable.image(for: req)
+        check(evictDecodes == 2, "a request after evictAll decodes again")
     }
 }
 

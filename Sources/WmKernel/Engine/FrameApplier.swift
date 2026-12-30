@@ -39,6 +39,10 @@ package final class FrameApplier {
         /// it still lies on included, so a size written after a move follows
         /// the position.
         let positionFirst: Bool
+        /// Already parked and staying parked (e.g. an off-screen horizontal-scroll column or
+        /// an inactive workspace pre-resize): drains after foreground writes on the same lane
+        /// so invisible resizes never delay visible windows.
+        let background: Bool
         var sizeWritten: Bool
         /// The transition the frame belongs to, when a provider asked for it during one.
         var operation: (any TransitionOperation)? = nil
@@ -55,7 +59,9 @@ package final class FrameApplier {
                 ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: observed,
                 verifiable: verifiable, anchoredRight: anchoredRight,
                 forceSize: forceSize || other.forceSize,
-                positionFirst: positionFirst || other.positionFirst, sizeWritten: sizeWritten,
+                positionFirst: positionFirst || other.positionFirst,
+                background: background && other.background,
+                sizeWritten: sizeWritten,
                 operation: operation, enqueuedAt: min(enqueuedAt, other.enqueuedAt)
             )
         }
@@ -171,7 +177,8 @@ package final class FrameApplier {
                     ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
                     observed: item.observed,
                     verifiable: item.verifiable, anchoredRight: item.anchoredRight,
-                    forceSize: true, positionFirst: item.positionFirst, sizeWritten: item.sizeWritten,
+                    forceSize: true, positionFirst: item.positionFirst, background: false,
+                    sizeWritten: item.sizeWritten,
                     operation: item.operation
                 )
             }
@@ -455,6 +462,7 @@ package final class FrameApplier {
         private func ordered(_ work: [WindowId: Item]) -> [(key: WindowId, value: Item)] {
             var hasRightwardMotion = false
             let horizontalRight = work.allSatisfy { id, item in
+                guard !item.background else { return true }
                 let from = owner?.lastWrittenBox(id) ?? item.observed
                 if item.frame.x > from.x { hasRightwardMotion = true }
                 return item.frame.x >= from.x
@@ -463,6 +471,9 @@ package final class FrameApplier {
             }
             let movesRight = horizontalRight && hasRightwardMotion
             return work.sorted { left, right in
+                if left.value.background != right.value.background {
+                    return !left.value.background
+                }
                 if abs(left.value.frame.x - right.value.frame.x) > 0.5 {
                     return movesRight ? left.value.frame.x > right.value.frame.x
                         : left.value.frame.x < right.value.frame.x
@@ -829,6 +840,7 @@ package final class FrameApplier {
         anchoredRight: Bool = false,
         forceSize: Bool = false,
         positionFirst: Bool = false,
+        background: Bool = false,
         operation: TransitionOperation? = nil
     ) {
         lanesLock.lock()
@@ -868,7 +880,7 @@ package final class FrameApplier {
         cacheLock.unlock()
         registerEcho(record.windowID)
         writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false, operation: operation),
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, background: background, sizeWritten: false, operation: operation),
             isFresh: true
         )
     }
@@ -880,6 +892,7 @@ package final class FrameApplier {
         let anchoredRight: Bool
         let forceSize: Bool
         let positionFirst: Bool
+        let background: Bool
     }
 
     func enqueueBatch(_ writes: [BatchWrite]) {
@@ -888,7 +901,8 @@ package final class FrameApplier {
             let w = writes[0]
             enqueue(
                 w.record, frame: w.frame, verifiable: w.verifiable,
-                anchoredRight: w.anchoredRight, forceSize: w.forceSize, positionFirst: w.positionFirst
+                anchoredRight: w.anchoredRight, forceSize: w.forceSize, positionFirst: w.positionFirst,
+                background: w.background
             )
             return
         }
@@ -964,7 +978,8 @@ package final class FrameApplier {
                     ticket: ticket, lifetime: lifetime, record: w.record, frame: w.frame,
                     observed: w.record.frame, verifiable: w.verifiable,
                     anchoredRight: w.anchoredRight, forceSize: w.forceSize,
-                    positionFirst: w.positionFirst, sizeWritten: false, operation: nil
+                    positionFirst: w.positionFirst, background: w.background,
+                    sizeWritten: false, operation: nil
                 )
             )
             if !singlePid { itemWriters.append(resolvedWriters[i]) }
@@ -1033,7 +1048,7 @@ package final class FrameApplier {
         registerEcho(record.windowID)
         writer.glide(id: record.windowID)
         writer.stream(
-            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false, operation: operation)
+            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, background: false, sizeWritten: false, operation: operation)
         )
     }
 

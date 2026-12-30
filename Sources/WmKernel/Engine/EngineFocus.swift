@@ -641,24 +641,55 @@ extension Engine {
 
     /// Who is frontmost is AppKit's to say, and AppKit answers on the main thread: the command
     /// arrives on the socket's queue, so every read of it happens on the main thread. (Dec 18)
+    ///
+    /// When the closed window is the application's last remaining window across both the kernel
+    /// catalog (all workspaces/displays) and the application's own AX window list — or when the
+    /// frontmost regular application already has zero windows — terminate the application gracefully
+    /// instead of leaving a windowless process behind. Keep-alive processes (such as Finder) and
+    /// applications whose AX window list cannot be read fall back to pressing the close button.
     public func closeFocusedWindow() {
         let ports = self.ports
         DispatchQueue.main.async { [weak self] in
             guard let self, let pid = platform.frontmostPID, pid != Self.ownPID else { return }
             ports.writer.lane(for: pid).async { [weak self] in
-                guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
+                let focusedID = ports.platform.focusedWindowID(ofApplication: pid)
+                let appWindowIDs = ports.platform.applicationWindowIDs(ofApplication: pid)
                 DispatchQueue.main.async {
                     guard let self, self.platform.frontmostPID == pid else { return }
-                    self.focusArbiter.beginClose(id)
-                    self.commit(at: .command)
-                    guard self.platform.frontmostPID == pid else {
-                        self.focusArbiter.cancelClose(id)
-                        return
-                    }
-                    ports.writer.lane(for: pid).async { [weak self] in
-                        guard ports.writer.pressClose(windowID: id, of: pid) else {
-                            DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+                    if let id = focusedID {
+                        let hasOtherCatalogWindows = self.catalog.records.values.contains {
+                            $0.pid == pid && $0.windowID != id
+                        }
+                        let isLastWindow: Bool = {
+                            guard !hasOtherCatalogWindows, let appWindowIDs else { return false }
+                            return appWindowIDs.subtracting([id]).isEmpty
+                        }()
+                        let shouldTerminate =
+                            isLastWindow && self.platform.canTerminateOnLastWindowClose(pid: pid)
+
+                        self.focusArbiter.beginClose(id)
+                        self.commit(at: .command)
+                        guard self.platform.frontmostPID == pid else {
+                            self.focusArbiter.cancelClose(id)
                             return
+                        }
+                        ports.writer.lane(for: pid).async { [weak self] in
+                            if shouldTerminate, ports.writer.terminate(pid: pid) {
+                                return
+                            }
+                            guard ports.writer.pressClose(windowID: id, of: pid) else {
+                                DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+                                return
+                            }
+                        }
+                    } else {
+                        let hasCatalogWindows = self.catalog.records.values.contains { $0.pid == pid }
+                        guard !hasCatalogWindows,
+                            let appWindowIDs, appWindowIDs.isEmpty,
+                            self.platform.canTerminateOnLastWindowClose(pid: pid)
+                        else { return }
+                        ports.writer.lane(for: pid).async {
+                            _ = ports.writer.terminate(pid: pid)
                         }
                     }
                 }

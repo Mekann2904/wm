@@ -39,6 +39,11 @@ package final class DarwinWindowWriter: WindowWriter {
         return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
     }
 
+    package func terminate(pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return app.terminate()
+    }
+
     package func setAttribute(_ attribute: WriteAttribute, of record: WindowRecord, to frame: Box) -> Bool {
         let name: CFString
         let value: AXValue?

@@ -146,7 +146,8 @@ extension OverviewCoordinator {
     }
 
     func desktopImage(for screen: NSScreen) -> CGImage? {
-        host.desktopImage(for: screen)
+        if let wallpaperOverride { return wallpaperOverride(screen) }
+        return host.desktopImage(for: screen)
     }
 
     func prefetchDesktopBackgrounds() {
@@ -161,8 +162,16 @@ extension OverviewCoordinator {
 
     func precomposeDesktopBackgrounds() {
         if let presentedID = openMonitorID, let panel = panels[presentedID], let screen = panel.screen {
-            let image = desktopImage(for: screen)
-            (panel.contentView as? OverlayView)?.precomposeBackdrop(image: image, progress: progress)
+            if let image = desktopImage(for: screen) {
+                awaitingWallpaper = false
+                wallpaperPollAttempts = 0
+                cancelWallpaperPoll()
+                (panel.contentView as? OverlayView)?.precomposeBackdrop(image: image, progress: progress)
+            } else if !awaitingWallpaper {
+                awaitingWallpaper = true
+                wallpaperPollAttempts = 0
+                scheduleWallpaperPoll()
+            }
             return
         }
         prefetchDesktopBackgrounds()

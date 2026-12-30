@@ -686,6 +686,13 @@ func slideCropEdgeRules(_ test: inout SelfTest) {
         cropped.map { $0.0.id } == [880_101, 880_102] && cropped.last?.1.width == 50,
         "a window that ends within a pixel of the display's edge is cropped from the display, and one that hangs off by more is left for its own capture (cropped \(cropped.map { $0.0.id }), width \(cropped.last?.1.width ?? 0))"
     )
+    if let firstCrop = cropped.first?.1 {
+        test.check(
+            firstCrop.width == 40 && firstCrop.height == 40
+                && firstCrop.bytesPerRow < image.bytesPerRow,
+            "a cropped slide snapshot is detached from the full-display backing store (bytesPerRow \(firstCrop.bytesPerRow) vs \(image.bytesPerRow))"
+        )
+    }
 }
 
 /// The snapshot cache keeps what was stored or read longest ago first: a snapshot stored again
@@ -911,6 +918,10 @@ func landingRules(_ test: inout SelfTest) {
         "an entering column writes its wait frame, not the camera's first frame"
     )
     waitingAnimator.finishAllNow()
+    test.check(
+        !waitingAnimator.isTickerRunning,
+        "finishAllNow stops the animator ticker immediately instead of waiting for another display-link tick"
+    )
     SelfTest.drainMainQueue()
 }
 
@@ -1362,6 +1373,13 @@ private func slideProxyRules(_ test: inout SelfTest) {
     group.wait()
     test.check(!proxy.isActive(on: nil) && !proxy.isPresenting(on: monitor.id),
         "a slide that starts and ends while other threads ask leaves no slide behind")
+
+    let instantHost = FakePluginHost()
+    let instantController = TransitionController(
+        host: instantHost, duration: 0, easing: .default(), windowsMove: true
+    )
+    instantController.prewarm(monitors: [monitor])
+    test.check(instantController.slidesInstant, "zero-duration transitions stay instant and skip slide prewarm")
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

@@ -3,6 +3,7 @@ import WmCore
 
 extension Engine {
     package var transitionsAnimate: Bool { transitionExtension?.glidesInstant == false }
+    package var slidesAnimate: Bool { transitionExtension?.slidesInstant == false }
 
     /// Whether the kernel holds a live transition operation, on one monitor or on any. The
     /// kernel owns this state: the provider's own answer only says what it is drawing.
@@ -257,9 +258,10 @@ extension Engine {
                 let previous = lastApplied[id] ?? record.frame
                 lastApplied[id] = frame
                 let parked = hasParked && resolved.parked.contains(id)
+                let wasParked = parker.isParked(previous, monitors: monitors)
                 let anchoredRight = !regionVacant && region.regionWindow(id)
                 let positionFirst = !parked && !anchoredRight
-                    && !parker.isParked(previous, monitors: monitors)
+                    && !wasParked
                     && FrameApplier.positionBeforeSize(
                         reference: previous, target: frame, workArea: workArea
                     )
@@ -270,7 +272,8 @@ extension Engine {
                         verifiable: !parked,
                         anchoredRight: anchoredRight,
                         forceSize: false,
-                        positionFirst: positionFirst
+                        positionFirst: positionFirst,
+                        background: parked && wasParked
                     )
                 )
             }

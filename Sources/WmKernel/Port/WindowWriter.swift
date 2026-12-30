@@ -34,4 +34,6 @@ package protocol WindowWriter: AnyObject {
     /// Presses the close button of the window `windowID` of the application `pid`, and only while that
     /// application still names it focused; false when it does not, or refused.
     func pressClose(windowID: WindowId, of pid: pid_t) -> Bool
+    /// Asks the application `pid` to terminate gracefully (as Cmd+Q does); false when refused or gone.
+    func terminate(pid: pid_t) -> Bool
 }

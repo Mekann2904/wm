@@ -363,6 +363,50 @@ package final class DarwinPlatform: PlatformPort {
         AXKernel.focusedWindow(of: WindowElements.applicationElement(pid: pid))
     }
 
+    private static let keepAliveBundleIdentifiers: Set<String> = [
+        "com.apple.finder",
+    ]
+
+    package func applicationWindowIDs(ofApplication pid: pid_t) -> Set<WindowId>? {
+        let appElement = WindowElements.applicationElement(pid: pid)
+        let (copied, elements) = Self.windows(of: appElement)
+        guard copied else { return nil }
+        let steam = WindowClassification.wineProcess(pid: pid) == .steam
+        var result: Set<WindowId> = []
+        for element in elements {
+            let values = WindowClassification.read(element, [
+                kAXRoleAttribute as String,
+                kAXSubroleAttribute as String,
+                kAXTitleAttribute as String,
+            ])
+            let role = values[0] ?? ""
+            if WindowClassification.isNonWindowRole(role) { continue }
+            let rawSubrole = values[1] ?? ""
+            let subrole = WindowClassification.layoutSubrole(rawSubrole, title: values[2], steam: steam)
+            guard WindowClassification.isCandidateSubrole(subrole) else { continue }
+            if subrole == kAXDialogSubrole,
+                let frame = AXKernel.frame(of: element),
+                WindowClassification.isThemeWidgetControlMirror(
+                    subrole: subrole, bounds: frame, childBundleIdentifiers: [])
+            {
+                continue
+            }
+            if let id = AXKernel.windowIDIfWindow(role: role, element) {
+                result.insert(id)
+            }
+        }
+        return result
+    }
+
+    package func canTerminateOnLastWindowClose(pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        guard app.activationPolicy == .regular else { return false }
+        if let bundleID = app.bundleIdentifier, Self.keepAliveBundleIdentifiers.contains(bundleID) {
+            return false
+        }
+        return true
+    }
+
     #if DEBUG
     /// The windows an application shows, in a suite in place of the AX read.
     package nonisolated(unsafe) static var launchWindowsReader: ((AXUIElement) -> [AXUIElement])?

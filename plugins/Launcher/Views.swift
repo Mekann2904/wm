@@ -75,6 +75,18 @@ final class RowView: NSView {
         )
     }
 
+    func reset() {
+        entry = nil
+        configuredPath = nil
+        configuredName = nil
+        configuredQuickKey = nil
+        iconView.identifier = nil
+        iconView.image = nil
+        label.stringValue = ""
+        quickLabel.stringValue = ""
+        setHighlighted(false)
+    }
+
     func setHighlighted(_ newValue: Bool) {
         guard highlighted != newValue else { return }
         highlighted = newValue

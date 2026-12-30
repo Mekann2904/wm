@@ -489,20 +489,18 @@ extension SelfTest {
             )
         }
 
-        check(
-            !FrameApplier.frameMoving(
-                Box(x: 0, y: 0, width: 100, height: 100),
-                Box(x: 0.4, y: 0, width: 100, height: 100)
-            ),
-            "verification: a frame under half a point from the last look is not moving"
-        )
-        check(
-            FrameApplier.frameMoving(
-                Box(x: 0, y: 0, width: 100, height: 100),
-                Box(x: 0, y: 0, width: 100, height: 99)
-            ),
-            "verification: a frame a point away from the last look is moving"
-        )
+        let reference = Box(x: 0, y: 0, width: 100, height: 100)
+        for axis in [\Box.x, \.y, \.width, \.height] {
+            var observed = reference
+            observed[keyPath: axis] -= 0.25
+            check(!FrameApplier.frameMoving(reference, observed), "sub-half-point jitter is stable on \(axis)")
+            observed[keyPath: axis] -= 0.25
+            check(FrameApplier.frameMoving(reference, observed), "half a point counts as movement on \(axis)")
+            observed[keyPath: axis] -= 0.5
+            check(FrameApplier.verificationMatch(reference, observed), "verification accepts one point on \(axis)")
+            observed[keyPath: axis] -= 0.25
+            check(!FrameApplier.verificationMatch(reference, observed), "verification rejects over one point on \(axis)")
+        }
     }
 
     /// A window the display cannot show, minimized here before its read-back, reports a frame

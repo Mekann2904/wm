@@ -21,7 +21,8 @@ to the listed files, rebuilds, reruns the self-tests and calls the mutant
 killed when a check fails that fails in no baseline run and is not in the
 known-flaky list, the run crashes or the run times out. A mutant whose build
 fails is invalid and not counted. Every mutant is restored before the next
-one. --nulls K rebuilds and reruns the unmutated file K times through the
+one. Supply an empty --work directory or omit it for a unique temporary
+directory. --nulls K rebuilds and reruns the unmutated file K times through the
 same verdict to show how often the procedure kills nothing; read a score
 next to that null rate. Swap sites are the ones tools/mutation-sweep.py
 finds: one per line, the first operator of its list.
@@ -99,9 +100,9 @@ def verdict(outcome, baseline):
 
 
 def copy_package(work, root):
-    if os.path.isdir(work):
-        shutil.rmtree(work)
-    os.makedirs(work)
+    os.makedirs(work, exist_ok=True)
+    if any(Path(work).iterdir()):
+        sys.exit(f"work directory is not empty: {work}")
     for name in (*layout.REPO_ROOTS, "tests", "Package.swift"):
         source = os.path.join(root, name)
         if os.path.isdir(source):
@@ -113,9 +114,9 @@ def copy_package(work, root):
 def sites(root, files, seed, sample, everything):
     found = []
     for name in files:
-        path = os.path.join(root, name)
-        lines = open(path, encoding="utf-8").read().splitlines()
-        found += [(name, line, orig, mut) for line, orig, mut in sweep.sites_in(Path(path), [(1, len(lines))])]
+        path = Path(root) / name
+        lines = path.read_text(encoding="utf-8").splitlines()
+        found += [(name, line, orig, mut) for line, orig, mut in sweep.sites_in(path, [(1, len(lines))])]
     found.sort()
     if everything or sample >= len(found):
         return found
@@ -130,11 +131,15 @@ def write_mutants(out, rows, null_rows=()):
 
 
 def measure(root, work, files, seed, sample, everything, baseline_runs, nulls, flaky, timeout, out):
+    for name in files:
+        if Path(name).is_absolute() or ".." in Path(name).parts:
+            sys.exit(f"expected a package-relative file: {name}")
     copy_package(work, root)
     for name in files:
-        target = os.path.join(work, name)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(os.path.join(root, name), target)
+        target = Path(work) / name
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(root) / name, target)
     ok, seconds, log = build(work, timeout)
     if not ok:
         sys.exit("the baseline build failed after %.0fs:\n%s" % (seconds, log[-2000:]))
@@ -154,9 +159,8 @@ def measure(root, work, files, seed, sample, everything, baseline_runs, nulls, f
     rows = []
     for index in range(nulls):
         name = files[index % len(files)]
-        target = os.path.join(work, name)
-        with open(target, "w", encoding="utf-8") as handle:
-            handle.write(open(os.path.join(root, name), encoding="utf-8").read())
+        target = Path(work) / name
+        target.touch()
         ok, build_seconds, _log = build(work, timeout)
         outcome = run(binary, timeout) if ok else ("", 0.0, set(), False)
         outcome = (outcome[0], outcome[1], outcome[2] - flaky, outcome[3])
@@ -166,22 +170,23 @@ def measure(root, work, files, seed, sample, everything, baseline_runs, nulls, f
         print("null %d/%d: %s%s" % (index + 1, nulls, label, " (%s)" % reason if reason else ""), file=sys.stderr, flush=True)
         write_mutants(out, rows)
     null_rows, rows = rows, []
-    chosen = sites(root, files, seed, sample, everything)
+    chosen = sites(work, files, seed, sample, everything)
     for index, (name, line, orig, mut) in enumerate(chosen, 1):
-        target = os.path.join(work, name)
-        original = open(os.path.join(root, name), encoding="utf-8").read()
-        sweep.apply_swap(Path(target), line, orig, mut)
-        ok, build_seconds, _log = build(work, timeout)
-        if ok:
-            outcome = run(binary, timeout)
-            outcome = (outcome[0], outcome[1], outcome[2] - flaky, outcome[3])
-            label, reason, new = verdict(outcome, baseline)
-            run_seconds = outcome[1]
-            code = outcome[0]
-        else:
-            label, reason, new, run_seconds, code = "invalid", "build failed", set(), 0.0, ""
-        with open(target, "w", encoding="utf-8") as handle:
-            handle.write(original)
+        target = Path(work) / name
+        original = target.read_bytes()
+        try:
+            sweep.apply_swap(target, line, orig, mut)
+            ok, build_seconds, _log = build(work, timeout)
+            if ok:
+                outcome = run(binary, timeout)
+                outcome = (outcome[0], outcome[1], outcome[2] - flaky, outcome[3])
+                label, reason, new = verdict(outcome, baseline)
+                run_seconds = outcome[1]
+                code = outcome[0]
+            else:
+                label, reason, new, run_seconds, code = "invalid", "build failed", set(), 0.0, ""
+        finally:
+            target.write_bytes(original)
         first = "; ".join(message for _, message in sorted(new)[:3])
         rows.append((name, line, orig.strip(), mut.strip(), label, reason, "%.0f" % build_seconds, "%.0f" % run_seconds,
                      code, len(new), first))
@@ -294,7 +299,7 @@ def main():
     parser.add_argument("--nulls", type=int, default=0)
     parser.add_argument("--known-flaky")
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--work", default="/tmp/wm-mutation-score")
+    parser.add_argument("--work", help="empty directory for the isolated package")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -303,7 +308,8 @@ def main():
         sys.exit(USAGE)
     root = os.path.realpath(args.package)
     files = args.files.split(",")
-    binary, baseline, rows, null_rows, seconds = measure(root, args.work, files, args.seed, args.sample, args.all,
+    work = args.work or tempfile.mkdtemp(prefix="wm-mutation-score-")
+    binary, baseline, rows, null_rows, seconds = measure(root, work, files, args.seed, args.sample, args.all,
                                                          args.baseline_runs, args.nulls, known_flaky(args.known_flaky),
                                                          args.timeout, args.out)
     os.makedirs(args.out, exist_ok=True)

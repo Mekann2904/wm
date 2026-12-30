@@ -88,13 +88,12 @@ extension Engine {
             return bail("zen-or-retreat")
         }
         let key = followMouseKey(for: monitor)
-        if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
+        // A float can move into a cached empty hit without changing the tiled layout.
+        let floating = lowestFloatingWindow(at: point, in: activeWorkspace, monitorID: monitor.id)
+        if floating == nil, followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
         let boxes = followMouseBoxes(
             key: key, monitor: monitor, columns: activeWorkspace.state.columns)
-        let target = (activeWorkspace.floating.isEmpty && pinnedPlacements.isEmpty
-            ? nil
-            : lowestFloatingWindow(at: point, in: activeWorkspace, monitorID: monitor.id))
-            ?? Engine.window(at: point, boxes: boxes)
+        let target = floating ?? Engine.window(at: point, boxes: boxes)
         let record = target.flatMap { catalog.records[$0] }
         // Who is frontmost only decides whether the window that already holds the focus
         // takes it back, so a fresh target never pays for the Launch Services read.
@@ -113,7 +112,7 @@ extension Engine {
                 ownPid: Self.ownPID
             )
         else {
-            // Only an empty hit is stable: the frontmost app can change under a still pointer.
+            // A tiled hit needs a fresh frontmost-app check even at the same point.
             followMouseProbe = target == nil ? (point, key) : nil
             return bail(boxes.isEmpty ? "no-boxes" : "no-target")
         }
@@ -178,29 +177,6 @@ extension Engine {
             if target != focused { return true }
             guard let frontmostPid, frontmostPid != ownPid else { return false }
             return targetPid != frontmostPid
-        }
-
-        package struct FollowMouseContext {
-            let floating: [(id: WindowId, frame: Box)]
-            package let boxes: [(id: WindowId, box: Box)]
-
-            init(floating: [(id: WindowId, frame: Box)], boxes: [(id: WindowId, box: Box)]) {
-                // The first containing float wins, so overlapping floats resolve in a fixed order.
-                self.floating = floating.sorted { $0.id < $1.id }
-                self.boxes = boxes
-            }
-        }
-
-        package static func followMouseContext(
-            columns: [[WindowId]],
-            layoutBoxes: [WindowId: Box],
-            tilingArea: Box,
-            floating: [(id: WindowId, frame: Box)]
-        ) -> FollowMouseContext {
-            FollowMouseContext(
-                floating: floating,
-                boxes: followMouseBoxes(columns: columns, layoutBoxes: layoutBoxes, tilingArea: tilingArea)
-            )
         }
 
         /// The workspace members' boxes that show within the tiling area, lowest id first.
@@ -274,20 +250,6 @@ extension Engine {
             }
         }
         return best
-    }
-
-    /// The context a pointer event picks its target from. The layout boxes are memoised under
-    /// the probe key; the floating frames are read on every event, because a float moves with
-    /// no layout change and no frame-evidence bump.
-    func followMouseContext(
-        key: EngineFocusSupport.FollowMouseKey,
-        monitor: MonitorInfo,
-        index: Int,
-        columns: [[WindowId]]
-    ) -> EngineFocusSupport.FollowMouseContext {
-        let boxes = followMouseBoxes(key: key, monitor: monitor, columns: columns)
-        return EngineFocusSupport.FollowMouseContext(
-            floating: activeFloating(in: monitor, index: index), boxes: boxes)
     }
 
     func alignInputFocusToPointer() {
@@ -506,30 +468,6 @@ extension Engine {
         return id
     }
 
-    func activeFloating(in monitor: MonitorInfo, index: Int) -> [(id: WindowId, frame: Box)] {
-        var result: [(id: WindowId, frame: Box)] = []
-        let workspaces = store.workspaces(for: monitor.id)
-        if workspaces.indices.contains(index) {
-            let floating = workspaces[index].floating
-            if !floating.isEmpty {
-                result.reserveCapacity(floating.count + pinnedPlacements.count)
-                for id in floating.keys where pinnedPlacements[id] == nil {
-                    if let record = catalog.records[id] {
-                        result.append((id: id, frame: record.frame))
-                    }
-                }
-            }
-        }
-        if !pinnedPlacements.isEmpty {
-            for (id, placement) in pinnedPlacements where placement.monitor == monitor.id {
-                if let record = catalog.records[id] {
-                    result.append((id: id, frame: record.frame))
-                }
-            }
-        }
-        return result
-    }
-
     package static func followMouseBlocked(
         point: Point,
         target: WindowId,
@@ -560,7 +498,7 @@ extension Engine {
     /// asks the window server about it once per tick, since the query is a round trip on the main
     /// thread for every mouse-moved event otherwise; a popup gone is noticed within the tick.
     func followMouseBlocked(point: Point, target: WindowId, key: EngineFocusSupport.FollowMouseKey) -> Bool {
-        if let memo = followMouseBlocker, memo.key == key, memo.surface.frame.contains(point),
+        if let memo = followMouseBlocker, memo.target == target, memo.key == key, memo.surface.frame.contains(point),
             clock() - memo.at < Engine.followMouseBlockerTTL
         {
             return true
@@ -568,24 +506,8 @@ extension Engine {
         guard let blocker = Engine.followMouseBlocker(
             point: point, target: target, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(Self.ownPID)
         ) else { return false }
-        followMouseBlocker = (key, blocker, clock())
+        followMouseBlocker = (key, target, blocker, clock())
         return true
-    }
-
-    package static func window(
-        at point: Point,
-        floating: [(id: WindowId, frame: Box)],
-        boxes: [WindowId: Box]
-    ) -> WindowId? {
-        floating.lazy.filter { $0.frame.contains(point) }.map(\.id).min()
-            ?? boxes.lazy.filter { $0.value.contains(point) }.map(\.key).min()
-    }
-
-    package static func window(at point: Point, context: EngineFocusSupport.FollowMouseContext) -> WindowId? {
-        for entry in context.floating where entry.frame.contains(point) {
-            return entry.id
-        }
-        return window(at: point, boxes: context.boxes)
     }
 
     private static func window(at point: Point, boxes: [(id: WindowId, box: Box)]) -> WindowId? {

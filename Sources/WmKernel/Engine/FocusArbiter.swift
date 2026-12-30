@@ -212,15 +212,13 @@ package final class FocusArbiter {
         targetIsTiled: Bool,
         previousIsTiled: Bool,
         gridOn: Bool,
-        overlapsSiblingOfSameApp: Bool,
+        overlapsSiblingOfSameApp: @autoclosure () -> Bool,
         hasUnownedSystemPrompt: Bool = false
     ) -> Bool {
         guard raiseEligible else { return false }
-        guard targetIsTiled && previousIsTiled && gridOn && !overlapsSiblingOfSameApp else {
-            return true
-        }
-        if sameActiveApp { return false }
-        return hasUnownedSystemPrompt
+        guard targetIsTiled && previousIsTiled && gridOn else { return true }
+        if !sameActiveApp && hasUnownedSystemPrompt { return true }
+        return overlapsSiblingOfSameApp()
     }
 
     private func raiseEligible(_ id: WindowId) -> Bool {
@@ -266,6 +264,12 @@ package final class FocusArbiter {
             engine.focusController.focusAsync(record, raise: raiseEligible(current.id))
         }
         return isEcho
+    }
+
+    func forgetWindow(_ id: WindowId) {
+        if intent?.id == id { intent = nil }
+        if case .window(id)? = selection?.target { selection = nil }
+        engine.focusController.cancelPendingFocus(windowIDs: [id])
     }
 
     func discardIntent(on monitor: MonitorId? = nil) {

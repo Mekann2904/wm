@@ -612,6 +612,33 @@ extension SelfTest {
               "each scan still answers, the superseded two as not applied (\(applied))")
     }
 
+    mutating func scanReplyRespectsWindowLifetimes() {
+        let monitor = Self.isolatedDisplay(903, x: 100_000)
+        let platform = ScriptedPlatform()
+        let catalog = WindowCatalog(platform: platform)
+        let old = Self.isolatedRecord(903_101, on: monitor, space: 1, createdAt: 10)
+        let stable = Self.isolatedRecord(903_102, on: monitor, space: 1, createdAt: 10)
+        for record in [old, stable] {
+            record.offScreen = false
+            catalog.register(record)
+        }
+        platform.readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: known, frameUpdates: [:], discovered: [],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: known, listed: known)
+        }
+        catalog.refreshAsync { _ in }
+        WindowScan.scanQueue.sync {}
+        catalog.forget(old.windowID)
+        let replacement = Self.isolatedRecord(old.windowID, on: monitor, space: 1)
+        replacement.offScreen = false
+        catalog.register(replacement)
+        Self.drainMainQueue()
+        check(!replacement.offScreen, "a late scan cannot minimize a replacement with the same window ID")
+        check(stable.offScreen, "the same scan still applies to a window that did not change owners")
+        catalog.refresh()
+        check(replacement.offScreen, "the replacement accepts its own scan")
+    }
+
     mutating func discardedReconcileScanStillFollowsUp() {
         let monitor = Self.isolatedDisplay(903, x: 100_000)
         let scans = SelfTestCounter()

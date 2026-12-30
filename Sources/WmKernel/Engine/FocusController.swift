@@ -73,20 +73,19 @@ package final class FocusController {
                 let current = focusGeneration == pending.generation
                 lock.unlock()
                 guard current else { return }
-                defer {
-                    lock.lock()
-                    if focusGeneration == pending.generation { focusTarget = nil }
-                    lock.unlock()
-                }
                 ports.writer.focus(pending.record, raise: pending.raise)
                 let finishedAt = CFAbsoluteTimeGetCurrent()
+                lock.lock()
+                let stillCurrent = focusGeneration == pending.generation
+                if stillCurrent { focusTarget = nil }
+                lock.unlock()
                 Trace.log(
                     "focus queue id=\(pending.record.windowID) pid=\(pending.record.pid)"
                         + " hop=\(Trace.ms(pending.enqueuedAt, hopStartedAt))"
                         + " lane=\(Trace.ms(hopStartedAt, laneStartedAt))"
                         + " total=\(Trace.ms(pending.enqueuedAt, finishedAt))"
                 )
-                afterFocus(pending.record)
+                if stillCurrent { afterFocus(pending.record) }
             }
         }
     }

@@ -27,13 +27,11 @@ extension Engine {
         spaceChangeConfirmTimer?.invalidate()
         spaceChangeConfirmTimer = nil
         pendingSpaceSnapshot = nil
-        var retiredWindowIDs = Set<WindowId>()
         var relocatedWindowIDs = Set<WindowId>()
         var retiredContexts: [(identity: String, id: MonitorId, context: WorkspaceStore.MonitorContext, frame: Box)] = []
         for monitor in old where retired.contains(monitor.id) {
             let space = oldSpaces[monitor.id]
             let ids = contextWindowIDs(on: monitor.id, space: space ?? activeSpaceID ?? -1)
-            retiredWindowIDs.formUnion(ids)
             closeContextWork(on: monitor.id,
                 windowIDs: ids)
             if newByIdentity[monitor.displayIdentity] != nil {
@@ -104,7 +102,7 @@ extension Engine {
         displayWork = displayWork.filter { survivors.contains($0.key) }
         let survivor = monitors[0]
         let survivorSpace = spaceOfDisplay[survivor.id]
-        var followIndex: Int?
+        var followWorkspace: Workspace?
         for entry in retiredContexts {
             let grafted = store.graftContext(entry.context, originIdentity: entry.identity, into: survivor.id)
             guard !grafted.isEmpty else { continue }
@@ -112,22 +110,17 @@ extension Engine {
             let dy = survivor.frame.y - entry.frame.y
             for workspace in grafted {
                 for id in workspace.state.columns.flatMap({ $0 }) + Array(workspace.floating.keys) {
+                    if id == focusedWindowID { followWorkspace = workspace }
                     if let space = survivorSpace { catalog.records[id]?.spaceID = space }
                 }
                 workspace.floating = workspace.floating.mapValues { frame in
                     Box(x: frame.x + dx, y: frame.y + dy, width: frame.width, height: frame.height)
                 }
             }
-            if followIndex == nil,
-                let focused = focusedWindowID, retiredWindowIDs.contains(focused),
-                let target = grafted.first(where: { $0.wasActiveOnOrigin }),
-                let index = store.index(ofWorkspace: target.id, for: survivor.id),
-                !suspendedDisplays.contains(survivor.id)
-            {
-                followIndex = index
-            }
         }
-        if let followIndex {
+        if let followWorkspace, !suspendedDisplays.contains(survivor.id),
+            let followIndex = store.index(ofWorkspace: followWorkspace.id, for: survivor.id)
+        {
             switchWorkspace(monitorID: survivor.id, toIndex: followIndex, forceInstant: true)
         }
         return affected

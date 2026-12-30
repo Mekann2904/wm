@@ -128,27 +128,7 @@ package enum StatePersistence {
                 lhs.displayedPage == rhs.displayedPage,
                 lhs.nextGroupId == rhs.nextGroupId
             else { return false }
-            let lc = lhs.columns
-            let rc = rhs.columns
-            guard lc.count == rc.count else { return false }
-            let sameColumnsBuffer = lc.withUnsafeBufferPointer { a in
-                rc.withUnsafeBufferPointer { b in
-                    a.baseAddress == b.baseAddress
-                }
-            }
-            if !sameColumnsBuffer && lc != rc { return false }
-            let lg = lhs.pageGroups
-            let rg = rhs.pageGroups
-            guard lg.count == rg.count else { return false }
-            if !lg.isEmpty {
-                let sameGroupsBuffer = lg.withUnsafeBufferPointer { a in
-                    rg.withUnsafeBufferPointer { b in
-                        a.baseAddress == b.baseAddress
-                    }
-                }
-                if !sameGroupsBuffer && lg != rg { return false }
-            }
-            return true
+            return lhs.columns == rhs.columns && lhs.pageGroups == rhs.pageGroups
         }
 
         public static func == (lhs: WorkspaceSnapshot, rhs: WorkspaceSnapshot) -> Bool {

@@ -151,10 +151,21 @@ extension SelfTest {
             focused.isEmpty,
             "focus: a request for an application that is not running never reaches the writer"
         )
+        check(!controller.isFocusPendingOrRecent(for: 900_101, within: 60),
+              "a failed application lookup releases the focus guard for a reused window ID")
         ApplicationLane.retire(pid: deadPID)
 
         controller.hopQueue.sync {
+            controller.focusAsync(record(900_103, pid: livePID), raise: false)
+            controller.forget(pid: livePID)
+        }
+        controller.hopQueue.sync {}
+        ApplicationLane.of(pid: livePID).sync {}
+        check(focused.isEmpty, "retiring a process cancels its queued focus before the PID is reused")
+
+        controller.hopQueue.sync {
             controller.focusAsync(record(900_102, pid: livePID), raise: false)
+            controller.forget(pid: deadPID)
         }
         controller.hopQueue.sync {}
         ApplicationLane.of(pid: livePID).sync {}
@@ -979,7 +990,16 @@ extension SelfTest {
         check(firstEntered && secondEntered, "different PIDs publish without serial head-of-line blocking")
         release.signal(); release.signal()
         parallelApplier.flushAndWait()
-        parallelApplier.forget(pid: 411); parallelApplier.forget(pid: 412)
+        let refused = Box(x: 30, y: 0, width: 100, height: 100)
+        parallelApplier.accept(4_101, infeasible: refused)
+        parallelApplier.accept(4_201, infeasible: refused)
+        parallelApplier.forget(pid: 411)
+        check(!parallelApplier.isConstrained(4_101, frame: refused)
+              && parallelApplier.isConstrained(4_201, frame: refused),
+              "process teardown clears only its own frame constraints")
+        parallelApplier.forget(pid: 412)
+        check(parallelApplier.acceptedConstraints().isEmpty,
+              "recycled window IDs inherit no constraints after both processes exit")
         ApplicationLane.retire(pid: 411); ApplicationLane.retire(pid: 412)
 
         let retryPID: pid_t = 421

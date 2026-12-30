@@ -36,8 +36,8 @@ extension Engine {
         guard let adjacent = store.adjacentWorkspace(for: monitorID, direction: direction) else {
             return false
         }
+        guard switchWorkspace(monitorID: monitorID, toIndex: adjacent).didApply else { return false }
         lastCrossWorkspaceAt[monitorID] = now
-        switchWorkspace(monitorID: monitorID, toIndex: adjacent)
         return true
     }
 
@@ -49,6 +49,7 @@ extension Engine {
         let wanted: Int
         switch target {
         case .next:
+            guard currentWorkspaceID < Int.max else { return nil }
             wanted = store.adjacentWorkspaceID(beyond: currentWorkspaceID, direction: 1, for: monitorID)
                 ?? currentWorkspaceID + 1
         case .previous:

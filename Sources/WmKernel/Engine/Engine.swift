@@ -230,7 +230,7 @@ package final class Engine {
     /// bump, so it is read on every event.
     package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, boxes: [(id: WindowId, box: Box)])?
     package var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
-    package var followMouseBlocker: (key: EngineFocusSupport.FollowMouseKey, surface: ScreenSurface, at: CFAbsoluteTime)?
+    var followMouseBlocker: (key: EngineFocusSupport.FollowMouseKey, target: WindowId, surface: ScreenSurface, at: CFAbsoluteTime)?
     /// How long a popup that blocked follow-mouse is trusted without asking the window server again.
     package static let followMouseBlockerTTL: CFAbsoluteTime = 0.1
     var followMouseBails = FollowMouseBails()
@@ -947,6 +947,7 @@ package final class Engine {
     }
 
     package func forgetWindowRecord(_ id: WindowId) {
+        focusArbiter.forgetWindow(id)
         let pid = catalog.records[id]?.pid
         forgetWindowFromArchivedContexts(id)
         catalog.forget(id)

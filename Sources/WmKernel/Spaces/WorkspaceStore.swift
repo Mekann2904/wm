@@ -372,7 +372,7 @@ public final class WorkspaceStore {
         let active = context.workspaces.indices.contains(context.activeIndex)
             ? context.workspaces[context.activeIndex] : nil
         let movable = context.workspaces.filter { !$0.state.columns.isEmpty || !$0.floating.isEmpty }
-        for workspace in movable {
+        for workspace in movable where workspace.graftedFrom == nil {
             workspace.wasActiveOnOrigin = workspace === active
             workspace.graftedFrom = originIdentity
             workspace.graftedOriginID = workspace.id

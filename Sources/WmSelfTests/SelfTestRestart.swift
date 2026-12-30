@@ -101,7 +101,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let closing = Self.isolatedRecord(995_871, on: a, space: 7)
         let survivor = Self.isolatedRecord(995_872, on: a, space: 7)
-        let elsewhere = Self.isolatedRecord(995_873, on: b, space: 8)
+        let elsewhere = Self.isolatedRecord(995_873, on: b, space: 8, pid: 993_002)
         for record in [closing, survivor, elsewhere] {
             record.offScreen = false
             engine.catalog.register(record)
@@ -125,6 +125,15 @@ extension SelfTest {
         settle()
         check(engine.focusedWindowID == survivor.windowID && writer.focuses.count == 1,
               "close fallout fixture: the successor is asked for the focus once")
+        now += 3
+        for expectedRequests in [2, 3, 3] {
+            engine.acknowledgeFocusReport(elsewhere.windowID, acknowledgeWorkspace: true, reveal: false)
+            settle()
+            check(engine.focusedWindowID == survivor.windowID,
+                  "close fallout stays on the successor through the deadline")
+            check(writer.focuses.count == expectedRequests,
+                  "close fallout retries the successor at most twice")
+        }
         let asks = writer.focuses.count
 
         now += 60
@@ -255,28 +264,29 @@ extension SelfTest {
               "the grafted window is written onto its returning display (got \(back))")
     }
 
-    mutating func stateWriterSkipsIdenticalSnapshots() {
-        var saved: [StatePersistence.Snapshot] = []
-        let writer = StateWriter { snapshot in saved.append(snapshot); return true }
-        var base = StatePersistence.Snapshot()
-        base.monitors = [StatePersistence.MonitorSnapshot(
-            monitorID: 1, activeWorkspaceID: 1, workspaces: []
-        )]
-        writer.flushNow(base)
-        var unchanged = base
-        unchanged.savedAt = base.savedAt + 10
-        writer.enqueue(unchanged)
-        check(saved.count == 1, "a nothing-changed persist is skipped whole")
-        unchanged.focusedWindowID = 42
-        writer.flushNow(unchanged)
-        check(saved.count == 2 && saved.last?.focusedWindowID == 42,
-              "a real change persists immediately")
+    mutating func snapshotEqualityTracksPersistedChanges() {
+        let group = PageGroup(id: 1, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[1], [1]])
+        let state = WorkspaceState(columns: [[1], [2]], focused: 1, pageGroups: [group], nextGroupId: 2)
+        let monitor = StatePersistence.MonitorSnapshot(
+            monitorID: 1, activeWorkspaceID: 1, workspaces: [.init(id: 1, state: state)])
+        let base = StatePersistence.Snapshot(monitors: [monitor])
+        var changed = base
+        changed.savedAt += 10
+        check(changed == base, "a new timestamp alone does not require a save")
+        changed.monitors[0].workspaces[0].state.columns.swapAt(0, 1)
+        check(changed != base, "reordering the same number of columns requires a save")
+        changed = base
+        changed.monitors[0].workspaces[0].state.pageGroups[0].columnShares = [0.4, 0.6]
+        check(changed != base, "resizing a page group without changing its count requires a save")
+        changed = base
+        changed.focusedWindowID = 1
+        check(changed != base, "changing keyboard focus requires a save")
     }
 
     /// A state written, another on its way to the file, the first asked for again: the file ends
     /// at the first, the engine's latest. (The dedupe read the last completed write while a
     /// different one was in flight, and skipped the latest.)
-    mutating func stateWriterWritesTheLatestStateAcrossAnInFlightSave() {
+    mutating func stateWriterWritesTheLatestStateAcrossAnInFlightSave(replacingPending: Bool) {
         let inFlight = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let thirdSaveLanded = DispatchSemaphore(value: 0)
@@ -299,15 +309,16 @@ extension SelfTest {
         writer.flushNow(first)
         writer.enqueue(second)
         let started = inFlight.wait(timeout: .now() + 2) == .success
+        if replacingPending { writer.enqueue(StatePersistence.Snapshot(focusedWindowID: 3)) }
         writer.enqueue(first)
         release.signal()
         let landed = thirdSaveLanded.wait(timeout: .now() + 2) == .success
         lock.lock()
-        let last = saved.last?.focusedWindowID
+        let written = saved.map(\.focusedWindowID)
         lock.unlock()
         check(started, "the second state's save is in flight")
-        check(landed && last == 1,
-              "the state asked for again while another save is in flight is written (last saved: \(last ?? 0))")
+        check(landed && written == [1, 2, 1],
+              "the latest request replaces pending saves even when it matches the last completed save")
     }
 
     mutating func emptyGraftDoesNotReturnOnReconnect() {
@@ -484,6 +495,47 @@ extension SelfTest {
         check(engine.store.workspaces(for: a.id).map(\.id) == [1],
               "the survivor is left with exactly its own workspace")
         engine.focusController.cancelPendingFocus()
+    }
+
+    mutating func workspaceReturnsAfterItsTemporaryDisplayDisconnects(together: Bool) {
+        let origin = Self.isolatedDisplay(901, x: 100_000)
+        let temporary = Self.isolatedDisplay(902, x: 101_000)
+        let survivor = Self.isolatedDisplay(903, x: 102_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [temporary, origin, survivor])
+        engine.stateWriter = StateWriter { _ in true }
+        engine.activeSpaceID = 9
+        engine.spaceOfDisplay = [origin.id: 7, temporary.id: 8, survivor.id: 9]
+        let first = Self.isolatedRecord(995_891, on: origin, space: 7)
+        let second = Self.isolatedRecord(995_892, on: temporary, space: 8)
+        for (display, record) in [(origin, first), (temporary, second)] {
+            record.offScreen = false
+            engine.catalog.register(record)
+            engine.store.activeWorkspace(for: display.id)?.state =
+                WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
+        }
+        let ids: Set<WindowId> = [first.windowID, second.windowID]
+        Self.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
+        }
+        defer { engine.focusController.cancelPendingFocus() }
+        engine.focusedWindowID = first.windowID
+        if !together { _ = engine.updateDisplayContexts(to: [temporary, survivor]) }
+        _ = engine.updateDisplayContexts(to: [survivor])
+        check(engine.store.activeWorkspace(for: survivor.id)?.state.columns == [[first.windowID]],
+              "the survivor follows the focused workspace when displays disconnect \(together ? "together" : "in sequence")")
+
+        _ = engine.updateDisplayContexts(to: [survivor, origin])
+        engine.commitSpaceSnapshot(.init(displays: [survivor.id: .init(id: 9, isUserSpace: true),
+                                                    origin.id: .init(id: 7, isUserSpace: true)],
+                                         focusedSpace: 9, separateSpaces: true))
+        check(engine.assignment(of: first.windowID)?.monitor == origin.id && first.spaceID == 7,
+              "a displaced window returns to its original display and Space")
+        check(engine.store.activeWorkspace(for: origin.id)?.id == 1
+              && engine.store.activeWorkspace(for: origin.id)?.state.columns == [[first.windowID]],
+              "rehosting preserves the original workspace number despite ID collisions")
+        check(engine.assignment(of: second.windowID)?.monitor == survivor.id,
+              "the temporary host's window stays on the survivor until its own display returns")
     }
 
     mutating func displayDisconnectKeepsWorkspaceOwnership() {

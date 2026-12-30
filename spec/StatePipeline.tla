@@ -145,7 +145,7 @@ Enqueue ==
   /\ phase = "running"
   /\ loaded /\ rest = NoRest
   /\ ~FIX_BlindWriteSkip \/ ~blind
-  /\ ~(pending = NoSnap /\ lastWritten = live)
+  /\ ~(pending = NoSnap /\ lane = "idle" /\ lastWritten = live)
   /\ pending' = live
   /\ pendingBlind' = blind
   /\ UNCHANGED <<phase, blind, dAttached, session, compositedOn, live,

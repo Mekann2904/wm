@@ -944,8 +944,35 @@ extension SelfTest {
             !focusProbeEngine.focusController.isFocusPendingOrRecent(for: probeRecord.windowID),
             "forget(pid:) clears the recent-focus guard even after focusTarget cleared"
         )
+        let controller = focusProbeEngine.focusController
+        let writer = Self.scriptedWriter(of: focusProbeEngine)
+        let writes = writer.focuses.count
+        focusProbeEngine.catalog.register(probeRecord)
+        controller.hopQueue.suspend()
+        let requested = focusProbeEngine.requestFocus(probeRecord.windowID)
+        check(requested.didApply, "focus request queued before the window disappears")
+        focusProbeEngine.forgetWindow(99_999)
+        check(controller.isFocusPendingOrRecent(for: probeRecord.windowID, within: 0)
+              && focusProbeEngine.focusArbiter.shouldSuppressPointerTracking(),
+              "forgetting another window preserves the pending focus request")
+        focusProbeEngine.forgetWindow(probeRecord.windowID)
+        controller.hopQueue.resume()
+        controller.hopQueue.sync {}
+        writer.lane(for: probeRecord.pid).sync {}
+        check(writer.focuses.count == writes, "a forgotten window receives no queued focus write")
+        check(!focusProbeEngine.focusArbiter.shouldSuppressPointerTracking(),
+              "forgetting the focus target releases pointer tracking")
+        check(!controller.isFocusPendingOrRecent(for: probeRecord.windowID, within: 60),
+              "a recycled window ID does not inherit the previous window's focus guard")
+        let arbiter = focusProbeEngine.focusArbiter
+        for forgotten: WindowId in [99_999, probeRecord.windowID] {
+            focusProbeEngine.catalog.register(probeRecord)
+            arbiter.noteUserInteraction(selection: .window(probeRecord.windowID))
+            focusProbeEngine.forgetWindow(forgotten)
+            check(arbiter.consumeSelection(for: probeRecord.windowID) == (forgotten != probeRecord.windowID),
+                  "only forgetting the selected window clears its pending click")
+        }
         ApplicationLane.retire(pid: probeRecord.pid)
-
     }
 
     mutating func creationReadinessRules() {
@@ -1903,8 +1930,12 @@ extension SelfTest {
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.5)
         check(!crossed, "a cross waits while the previous slide is still in flight")
         engine.stopTransitions()
-        crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.5)
-        check(crossed, "a fresh-gesture flush crosses once the display is idle")
+        engine.suspendedDisplays = [monitor.id]
+        crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.35)
+        check(!crossed, "a suspended display does not report a workspace change")
+        engine.suspendedDisplays = []
+        crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.35)
+        check(crossed, "a refused switch does not throttle the first eligible gesture")
         check(
             engine.store.activeWorkspaceIndex(for: monitor.id) != start,
             "the fresh-gesture cross switched workspaces"
@@ -1913,6 +1944,12 @@ extension SelfTest {
         engine.lastCrossWorkspaceAt[monitor.id] = 0
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: -1)
         check(crossed, "keyboard edge traversal crosses without a wheel gap")
+
+        let boundary = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        boundary.store.selectWorkspace(id: Int.max, for: monitor.id)
+        let outcome = boundary.switchToWorkspace(target: .next, monitorID: monitor.id)
+        check(!outcome.didApply && boundary.store.activeWorkspace(for: monitor.id)?.id == Int.max,
+              "advancing past the largest workspace ID leaves the current workspace unchanged")
     }
 
     mutating func panStepsThatMeetTheEdgePublishTheColumnsTheyMoved() {
@@ -3108,48 +3145,48 @@ extension SelfTest {
             "pan focus: a non-panel window outside the raise order still hands off to the anchor"
         )
 
-        let hitBoxes: [WindowId: Box] = [
+    }
+
+    mutating func hoverTargetsUseLiveWorkspaceMembership() {
+        let area = Box(width: 1708, height: 1038)
+        let monitor = MonitorInfo(id: 901, workArea: area, frame: area)
+        let other = Self.isolatedDisplay(902, x: 2000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor, other])
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        let tiles: [WindowId: Box] = [
             10: Box(x: 0, y: 38, width: 850, height: 1000),
-            20: Box(x: 858, y: 38, width: 850, height: 1000),
+            20: Box(x: 800, y: 38, width: 908, height: 1000),
         ]
-        let hitFloating = [(id: WindowId(99), frame: Box(x: 400, y: 400, width: 300, height: 200))]
-        check(Engine.window(at: Point(x: 500, y: 500), floating: hitFloating, boxes: hitBoxes) == 99, "follow mouse: floating window under the pointer wins")
-        check(Engine.window(at: Point(x: 100, y: 100), floating: hitFloating, boxes: hitBoxes) == 10, "follow mouse: tiled window matches by containment")
-        check(Engine.window(at: Point(x: 4000, y: 4000), floating: hitFloating, boxes: hitBoxes) == nil, "follow mouse: empty space keeps the current focus")
-
-        let overlap = Box(width: 200, height: 200)
-        let point = Point(x: 50, y: 50)
-        let stacked: [WindowId: Box] = [20: overlap, 10: overlap]
-        check(Engine.window(at: point, floating: [], boxes: stacked) == 10,
-              "overlapping tiles resolve to the lowest matching window id")
-        check(Engine.window(at: point, floating: [(99, overlap), (55, overlap)], boxes: stacked) == 55,
-              "the lowest matching floating id wins over all tiles")
-
-        let prepared = Engine.EngineFocusSupport.followMouseContext(
-            columns: [[10, 20]],
-            layoutBoxes: hitBoxes,
-            tilingArea: Box(x: 0, y: 0, width: 1708, height: 1038),
-            floating: hitFloating
-        )
+        workspace.state.columns = [[20], [10]]
+        engine.lastLayoutBoxes = tiles
+        engine.lastLayoutBoxes[1] = area
+        let floating = Box(x: 400, y: 400, width: 300, height: 200)
+        for id: WindowId in [99, 55, 42] {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.tilingMode = .userFloating
+            record.frame = floating
+            record.offScreen = false
+            engine.catalog.register(record)
+            if id == 99 {
+                workspace.floating[id] = floating
+            } else {
+                engine.pinnedPlacements[id] = .init(monitor: id == 55 ? monitor.id : other.id, frame: floating)
+            }
+        }
         for x in stride(from: -50.0, through: 1750.0, by: 97.0) {
             for y in stride(from: -50.0, through: 1080.0, by: 89.0) {
                 let point = Point(x: x, y: y)
-                check(
-                    Engine.window(at: point, context: prepared)
-                        == Engine.window(at: point, floating: hitFloating, boxes: hitBoxes),
-                    "follow mouse: prepared-context hit test agrees with the dictionary variant at (\(Int(x)), \(Int(y)))"
-                )
+                let tile = tiles.filter { $0.value.contains(point) }.keys.min()
+                let expected = floating.contains(point) ? WindowId(55) : tile
+                check(engine.ringHoverTarget(at: point) == expected,
+                      "hover resolves workspace tiles and local floats at (\(Int(x)), \(Int(y)))")
             }
         }
-        check(
-            Engine.EngineFocusSupport.followMouseContext(
-                columns: [[10]],
-                layoutBoxes: hitBoxes,
-                tilingArea: Box(x: 0, y: 0, width: 1708, height: 1038),
-                floating: []
-            ).boxes.map(\.id) == [10],
-            "follow mouse: context filter drops boxes outside the workspace membership"
-        )
+        check(engine.ringHoverTarget(at: Point(x: 810, y: 100)) == 10,
+              "overlapping tiles resolve to the lowest matching window id")
+        engine.pinnedPlacements[55] = nil
+        check(engine.ringHoverTarget(at: Point(x: 500, y: 500)) == 99,
+              "the workspace float wins over a tile without a local pin")
     }
 
     mutating func dropJudgingFollowsCursor() {
@@ -3208,6 +3245,82 @@ extension SelfTest {
         engine.store.setActiveWorkspace(index: 1, for: a.id)
         _ = engine.focusWindow(at: Point(x: 120, y: 700))
         check(engine.followMouseProbe?.key != built?.key, "follow memo: a workspace routing change rebuilds")
+    }
+
+    mutating func followMouseSeesFloatMovingIntoEmptyHit() {
+        let monitor = Self.isolatedDisplay(981, x: 100_000)
+        let point = Point(x: monitor.frame.x + 600, y: 200)
+        for pinned in [false, true] {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            let platform = Self.scriptedPlatform(of: engine)
+            platform.surfaces = { [] }
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let record = Self.isolatedRecord(995_331, on: monitor, space: 7)
+            record.tilingMode = .userFloating
+            record.offScreen = false
+            let id = record.windowID
+            engine.catalog.register(record)
+            if pinned {
+                engine.pinnedPlacements[id] = .init(monitor: monitor.id, frame: record.frame)
+            } else {
+                engine.store.activeWorkspace(for: monitor.id)?.floating[id] = record.frame
+            }
+            check(engine.focusWindow(at: point) == nil, "a float away from the pointer does not take focus")
+            let moved = Box(x: point.x - 50, y: point.y - 50, width: 300, height: 200)
+            platform.readScan = { known, _ in
+                .init(knownAtScanStart: known, seen: [id], frameUpdates: [id: moved], discovered: [],
+                      observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [id])
+            }
+            engine.catalog.refresh()
+            check(engine.focusWindow(at: point) == id,
+                  "the next pointer poll sees a \(pinned ? "pinned" : "workspace") float move into an empty hit")
+            engine.focusController.cancelPendingFocus()
+        }
+    }
+
+    mutating func focusRaiseUsesWorkspaceOverlap() {
+        let monitor = Self.isolatedDisplay(953, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let target = Self.isolatedRecord(995_301, on: monitor, space: 7)
+        let previous = Self.isolatedRecord(995_302, on: monitor, space: 7)
+        let other = Self.isolatedRecord(995_303, on: monitor, space: 7, pid: 993_002)
+        let platform = Self.scriptedPlatform(of: engine)
+        platform.runningApplication = { _ in true }
+        platform.frontmost = { target.pid }
+        let writer = Self.scriptedWriter(of: engine)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for record in [target, previous, other] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        workspace.state.columns = [[target.windowID], [previous.windowID]]
+        let apart = Box(x: target.frame.x + target.frame.width, y: 100, width: 300, height: 300)
+        func raises() -> Bool? {
+            let count = writer.focuses.count
+            engine.focusedWindowID = previous.windowID
+            guard engine.requestFocus(target.windowID).didApply else { return nil }
+            engine.focusController.hopQueue.sync {}
+            writer.lane(for: target.pid).sync {}
+            let writes = writer.focuses
+            guard writes.count == count + 1, writes.last?.window == target.windowID else { return nil }
+            return writes.last?.raise
+        }
+        defer { SelfTest.retireFocusLane(for: target.pid) }
+        engine.mayHaveUnownedSystemPrompt = false
+        check(raises() == true, "an overlapping tile of the same app needs a raise")
+        previous.frame = apart
+        check(raises() == false, "touching tile edges do not require a raise")
+        workspace.floating[other.windowID] = other.frame
+        other.tilingMode = .userFloating
+        check(raises() == false, "a foreign float does not block a same-app focus switch")
+        platform.frontmost = { other.pid }
+        check(raises() == true, "a cross-app focus switch raises above an overlapping float")
+        other.frame = apart
+        workspace.floating[other.windowID] = apart
+        check(raises() == false, "cross-app focus skips a raise when all siblings are clear")
+        engine.mayHaveUnownedSystemPrompt = true
+        check(raises() == true, "a system prompt restores the cross-app raise")
     }
 
     /// A pinned float belongs to no workspace: it is shown with every one, so a focus asked for
@@ -3498,6 +3611,14 @@ extension SelfTest {
         now += 0.2
         check(engine.focusWindow(at: Point(x: 660, y: 300)) == 62 && engine.focusedWindowID == 62,
               "pointer poll: a popup gone is noticed within the tick and the window under the pointer takes the focus")
+
+        engine.focusedWindowID = nil
+        let front = ScreenSurface(id: 61, pid: 994_061, layer: 0, frame: Box(x: 0, y: 38, width: 820, height: 762))
+        Self.scriptedPlatform(of: engine).surfaces = { [front] }
+        check(engine.focusWindow(at: Point(x: 700, y: 300)) == nil,
+              "the front window covers the right tile beyond its assigned layout box")
+        check(engine.focusWindow(at: Point(x: 200, y: 300)) == 61,
+              "a front window cannot block its own focus when the pointer crosses tiles within one tick")
     }
 
     mutating func followMousePopupGateDecisions() {

@@ -671,6 +671,37 @@ extension SelfTest {
         } else { check(false, "the currently deployed v9 state remains readable") }
     }
 
+    mutating func archivedSnapshotOwnership() {
+        let display = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [display])
+        engine.spaceOfDisplay = [display.id: 7]
+        engine.store.activeWorkspace(for: display.id)?.state = WorkspaceState(columns: [[1]], focused: 1)
+        engine.focusedWindowID = 1
+        let moved = Self.isolatedRecord(4, on: display, space: 10)
+        engine.catalog.register(moved)
+        func archive(_ space: Int, _ columns: [[WindowId]], active: Int = 0) {
+            let store = WorkspaceStore(monitors: [display])
+            store.activeWorkspace(for: display.id)?.state = WorkspaceState(columns: columns, focused: 4)
+            let context = WorkspaceStore.MonitorContext(workspaces: store.workspaces(for: display.id),
+                                                        activeIndex: active, nextID: 1)
+            engine.spaceContexts[.init(monitor: display.id, space: space, uuid: display.uuid)] = .init(
+                workspaces: context, monitorFrame: display.frame, focusedWindowID: nil,
+                pinnedPlacements: [:], floatingDispositions: [:], region: nil, regionWidth: nil, ownedWindows: [])
+        }
+        archive(8, [[2]], active: 1)
+        archive(9, [[2, 1], [3, 4, 5]])
+        archive(10, [[4]])
+        let saved = engine.snapshotForPersistence()
+        let inactive = saved.inactiveMonitors ?? []
+        check(inactive.map(\.nativeSpaceID) == [9, 10], "an archive without an active workspace is skipped")
+        let state = inactive.first?.workspaces.first?.state
+        check(state?.columns == [[2], [3, 5]] && state?.focused == 2,
+              "a skipped archive cannot claim a window, and visible or relocated windows leave the saved layout")
+        check(inactive.last?.workspaces.first?.state.columns == [[4]] && saved.focusedWindowID == 1,
+              "the current Space tag determines archived ownership without changing visible focus")
+        check(StatePersistence.isValid(saved), "filtered archive ownership is safe to restore")
+    }
+
     mutating func workspaceStoreInstall() {
         let store = WorkspaceStore(
             monitors: [MonitorInfo(id: 7, workArea: Box(), frame: Box())]

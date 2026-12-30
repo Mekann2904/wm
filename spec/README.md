@@ -7,6 +7,37 @@ The flake's `spec` check runs every configuration below on every revision, on an
 (`tests/nix-spec.nix`): a `-fix` configuration ends with no error, a `-bug` configuration violates
 the property named under it.
 
+## GraftOrigin.tla
+
+Three displays each start with one nonempty workspace. When a display
+disconnects, any remaining display can host its workspaces. Reconnecting
+a display reclaims the workspaces tagged with its identity.
+
+- `graft-bug.cfg` violates `HomeWhenOnline`. Display 2 disconnects and
+  display 1 takes its workspace. When display 1 also disconnects, it
+  replaces the origin with 1. Display 2 returns but its workspace stays on 3.
+- `graft-fix.cfg` preserves the first origin, as
+  `WorkspaceStore.graftContext` does. Every workspace has an online host
+  and returns home when its display reconnects.
+
+The model checks display ownership. The Swift tests in
+`SelfTestRestart.swift` also check workspace numbers, Space tags and focus.
+
+## FocusCompletion.tla
+
+`Sources/WmKernel/Engine/FocusController.swift` coalesces focus requests before
+they start. Once a write starts, another request or a cancellation can
+invalidate it while the application is responding. The model allows three
+generation changes and independent replies from different application lanes.
+
+- `focus-bug.cfg` violates `NoStaleCompletion`. A second request or cancellation
+  between Start and Reply lets an obsolete write trigger window stacking.
+- `focus-fix.cfg` checks the generation when the writer returns. Only the
+  current request can notify the stacking callback.
+
+The check covers the decision to notify. It cannot undo an OS write or
+cancel work already dispatched to the main queue.
+
 ## Ring.tla
 
 The ActiveBorderController lifecycle (the focused window's highlight
@@ -303,7 +334,10 @@ are the machines; `WorkspaceStore.tla` owns the store content itself.
 Run matrix:
 
 - `state-fix.cfg` (all FIX TRUE, the shipped code): no error with
-  `-deadlock`; 380,911 states generated, 29,712 distinct, depth 26.
+  `-deadlock`; 381,583 states generated, 29,712 distinct, depth 24.
+  Enqueue skips a duplicate of the last completed save only when the
+  queue has no pending snapshot and the writer is idle. If B is being
+  saved after A and the user returns to A, the writer must save A again.
 - `state-bug.cfg` (all FIX FALSE, the pre-fix pipeline): TLC's first
   counterexample is `BlindSafe`. Per-switch attribution (each constant
   alone, others TRUE — verified twice, delegate run and review run):

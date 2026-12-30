@@ -491,6 +491,8 @@ extension SelfTest {
         )
         check(!FocusArbiter.recentInteraction(last: nil, now: 100), "recent interaction: none recorded is not recent")
         check(FocusArbiter.recentInteraction(last: 99, now: 100), "recent interaction: within the window is recent")
+        check(FocusArbiter.recentInteraction(last: 98.5, now: 100), "selection lasts through its 1.5 second deadline")
+        check(!FocusArbiter.recentInteraction(last: 98.5, now: 100.0.nextUp), "selection expires just after its deadline")
         check(!FocusArbiter.recentInteraction(last: 90, now: 100), "recent interaction: beyond the window is not recent")
 
         engine.acknowledgeFocusReport(WindowId(5), acknowledgeWorkspace: true, reveal: false)

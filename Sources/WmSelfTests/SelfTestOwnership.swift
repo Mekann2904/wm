@@ -410,6 +410,21 @@ extension SelfTest {
             "focusTarget clears once writer.focus completes"
         )
 
+        var completed: [WindowId] = []
+        let completionController = FocusController(ports: focusEngine.ports) { completed.append($0.windowID) }
+        let writer = Self.scriptedWriter(of: focusEngine)
+        writer.focus = { _, _ in completionController.cancelPendingFocus() }
+        completionController.focusAsync(focusRecord, raise: false)
+        completionController.hopQueue.sync {}
+        focusEngine.ports.writer.lane(for: focusRecord.pid).sync {}
+        check(completed.isEmpty, "a focus cancelled during the write does not trigger stacking")
+
+        writer.focus = nil
+        completionController.focusAsync(focusRecord, raise: false)
+        completionController.hopQueue.sync {}
+        focusEngine.ports.writer.lane(for: focusRecord.pid).sync {}
+        check(completed == [focusRecord.windowID], "a fresh focus after cancellation triggers stacking once")
+
         // S2: Shared on-screen WindowServer snapshot cache filtering and invalidation.
         let sampleSnapshots = [
             CGWindowSnapshot(id: 1, pid: 10, layer: 0, ownerName: "App", bounds: Box(x: 0, y: 0, width: 100, height: 100), onScreen: true),

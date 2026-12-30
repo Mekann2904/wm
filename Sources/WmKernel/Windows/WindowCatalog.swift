@@ -74,6 +74,8 @@ public final class WindowCatalog {
 
     public func refreshAsync(completion: @escaping (Bool) -> Void) {
         let generation = beginScan()
+        let version = membershipVersion
+        let original = records
         let ledger = snapshot()
         Trace.log("catalog scan")
         WindowScan.scanQueue.async { [weak self] in
@@ -87,9 +89,18 @@ public final class WindowCatalog {
             let scan = self.platform.scanWindows(
                 known: ledger.known, frames: ledger.frames, floating: ledger.floating)
             DispatchQueue.main.async {
-                let applied = self.scanIsCurrent(generation)
-                if applied { self.apply(scan) }
-                completion(applied)
+                guard self.scanIsCurrent(generation) else { completion(false); return }
+                var current = scan
+                if version != self.membershipVersion {
+                    for (id, record) in self.records where original[id] !== record {
+                        current.knownAtScanStart.remove(id)
+                        current.seen.remove(id)
+                        current.offScreen.remove(id)
+                        current.frameUpdates[id] = nil
+                    }
+                }
+                self.apply(current)
+                completion(true)
             }
         }
     }

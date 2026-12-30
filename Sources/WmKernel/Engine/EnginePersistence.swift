@@ -35,12 +35,14 @@ package final class StateWriter {
 
     package func enqueue(_ snapshot: StatePersistence.Snapshot) {
         lock.lock()
-        if pending == nil, saving == nil, lastWritten == snapshot {
+        let needsDrain = pending == nil
+        if needsDrain, saving == nil, lastWritten == snapshot {
             lock.unlock()
             return
         }
         pending = snapshot
         lock.unlock()
+        guard needsDrain else { return }
         queue.async { [weak self] in
             _ = self?.drainAndSave()
         }
@@ -247,68 +249,30 @@ extension Engine {
             for key in sortedSpaceContextKeys where key.space > 0 {
                 guard let box = spaceContexts[key] else { continue }
                 let space = key.space
+                func belongsToSpace(_ id: WindowId) -> Bool {
+                    guard let current = catalog.records[id]?.spaceID else { return true }
+                    return current == space
+                }
                 func retained(_ id: WindowId) -> Bool {
-                    if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
-                        return false
-                    }
-                    return !savedMembers.contains(id)
+                    belongsToSpace(id) && !savedMembers.contains(id)
                 }
                 let archivedList = box.workspaces.workspaces
-                let hasValidActive = archivedList.indices.contains(box.workspaces.activeIndex)
-                let dormantActiveID = hasValidActive ? archivedList[box.workspaces.activeIndex].id : 0
+                guard archivedList.indices.contains(box.workspaces.activeIndex) else { continue }
+                let dormantActiveID = archivedList[box.workspaces.activeIndex].id
                 var keptWorkspaces: [StatePersistence.WorkspaceSnapshot] = []
-                if hasValidActive { keptWorkspaces.reserveCapacity(archivedList.count) }
+                keptWorkspaces.reserveCapacity(archivedList.count)
                 for workspace in archivedList {
                     var state = workspace.state
                     let focus = state.focused
                     var focusInTiled = false
-                    var allRetained = true
-                    var failCol = 0
-                    var failSlot = 0
-                    let columns = state.columns
-                    outer: for ci in 0..<columns.count {
-                        let column = columns[ci]
-                        for si in 0..<column.count {
-                            let id = column[si]
-                            if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
-                                allRetained = false
-                                failCol = ci
-                                failSlot = si
-                                break outer
-                            }
-                            if !savedMembers.insert(id).inserted {
-                                allRetained = false
-                                failCol = ci
-                                failSlot = si
-                                break outer
+                    for column in workspace.state.columns {
+                        for id in column {
+                            guard belongsToSpace(id), savedMembers.insert(id).inserted else {
+                                Model.remove(&state, id, policy: modelPolicy(for: key.display))
+                                continue
                             }
                             if id == focus { focusInTiled = true }
                         }
-                    }
-                    if !allRetained {
-                        var keptIDs: [WindowId] = []
-                        focusInTiled = false
-                        for ci in 0..<columns.count {
-                            let column = columns[ci]
-                            for si in 0..<column.count {
-                                let id = column[si]
-                                if ci < failCol || (ci == failCol && si < failSlot) {
-                                    keptIDs.append(id)
-                                    if id == focus { focusInTiled = true }
-                                } else if ci == failCol && si == failSlot {
-                                    continue
-                                } else {
-                                    if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
-                                        continue
-                                    }
-                                    if savedMembers.insert(id).inserted {
-                                        keptIDs.append(id)
-                                        if id == focus { focusInTiled = true }
-                                    }
-                                }
-                            }
-                        }
-                        _ = Model.reconcile(&state, keptIDs, policy: modelPolicy(for: key.display))
                     }
                     let floating: [StatePersistence.FloatingPlacement]
                     if workspace.floating.isEmpty {
@@ -333,11 +297,7 @@ extension Engine {
                             state.focused = state.columns.first?.first
                         }
                     }
-                    if hasValidActive,
-                        workspace.id == dormantActiveID
-                            || !state.columns.isEmpty
-                            || !floating.isEmpty
-                    {
+                    if workspace.id == dormantActiveID || !state.columns.isEmpty || !floating.isEmpty {
                         keptWorkspaces.append(
                             workspaceSnapshot(
                                 workspace,
@@ -366,7 +326,6 @@ extension Engine {
                     if placed.count > 1 { placed.sort { $0.id < $1.id } }
                     pinned = placed
                 }
-                guard hasValidActive else { continue }
                 inactive.append(.init(monitorID: key.monitor,
                     activeWorkspaceID: dormantActiveID,
                     workspaces: keptWorkspaces, pinned: pinned, panelWidth: box.regionWidth,

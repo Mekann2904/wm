@@ -81,8 +81,7 @@ package final class FrameApplier {
         private var settling: [WindowId: (frame: Box, since: TimeInterval)] = [:]
         private var verifyWake: AnyObject?
         private var drainScheduled = false
-        private var streaming: [WindowId: (item: Item, landing: UInt64)] = [:]
-        private var landings: [WindowId: UInt64] = [:]
+        private var streaming: [WindowId: Item] = [:]
         private var streamScheduled = false
         private var stopped = false
         private let clock: LaneClock
@@ -94,24 +93,13 @@ package final class FrameApplier {
             self.clock = clock
         }
 
-        func enqueue(_ item: Item, isFresh: Bool = false) {
-            let id = item.record.windowID
-            stateLock.lock()
-            guard !stopped else {
-                stateLock.unlock()
-                return
-            }
-            guard isFresh ? item.operation?.isLive != false : item.isLive else { stateLock.unlock(); return }
-            var item = item
+        private func queueLandingLocked(_ incoming: Item) -> PendingRetry? {
+            let id = incoming.record.windowID
+            var item = incoming
             if let waiting = desired[id], waiting.frame == item.frame {
-                // The settle of a glide repeats a landing's frame before the lane
-                // wrote it; the stronger write survives.
                 item = item.strengthened(by: waiting)
             }
-            // Every landing retires the glide frames queued before it, a park's too: its
-            // block would otherwise write the old frame over the park, since the drain of the
-            // landing runs first when one is scheduled.
-            landings[id, default: 0] += 1
+            // A queued glide must not overwrite a later landing when the two drains run out of order.
             if !streaming.isEmpty { streaming[id] = nil }
             if latest[id]?.frame != item.frame {
                 retryCounts[id] = 0
@@ -120,11 +108,20 @@ package final class FrameApplier {
             }
             latest[id] = item
             desired[id] = item
-            if !pendingRetries.isEmpty, pendingRetries.removeValue(forKey: id) != nil {
+            return pendingRetries.isEmpty ? nil : pendingRetries.removeValue(forKey: id)
+        }
+
+        func enqueue(_ item: Item, isFresh: Bool = false) {
+            stateLock.lock()
+            guard !stopped, isFresh ? item.operation?.isLive != false : item.isLive else {
+                stateLock.unlock()
+                return
+            }
+            if queueLandingLocked(item) != nil {
                 scheduleRetryWakeLocked()
             }
             let shouldSchedule = !drainScheduled
-            if shouldSchedule { drainScheduled = true }
+            drainScheduled = true
             stateLock.unlock()
 
             if shouldSchedule {
@@ -140,25 +137,8 @@ package final class FrameApplier {
             }
             var enqueuedAny = false
             var removedRetry = false
-            for rawItem in items {
-                guard rawItem.operation?.isLive != false else { continue }
-                let id = rawItem.record.windowID
-                var item = rawItem
-                if let waiting = desired[id], waiting.frame == item.frame {
-                    item = item.strengthened(by: waiting)
-                }
-                landings[id, default: 0] += 1
-                if !streaming.isEmpty { streaming[id] = nil }
-                if latest[id]?.frame != item.frame {
-                    retryCounts[id] = 0
-                    if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
-                    if !verifyAt.isEmpty { verifyAt[id] = nil }
-                }
-                latest[id] = item
-                desired[id] = item
-                if !pendingRetries.isEmpty, pendingRetries.removeValue(forKey: id) != nil {
-                    removedRetry = true
-                }
+            for item in items where item.operation?.isLive != false {
+                if queueLandingLocked(item) != nil { removedRetry = true }
                 enqueuedAny = true
             }
             if removedRetry {
@@ -184,7 +164,7 @@ package final class FrameApplier {
                 return
             }
             var item = item
-            if let waiting = streaming[id], waiting.item.forceSize, !item.forceSize {
+            if let waiting = streaming[id], waiting.forceSize, !item.forceSize {
                 // The frame that was to write the size again is superseded
                 // before the lane wrote it; the newest frame carries it.
                 item = Item(
@@ -195,7 +175,7 @@ package final class FrameApplier {
                     operation: item.operation
                 )
             }
-            streaming[id] = (item, landings[id, default: 0])
+            streaming[id] = item
             let shouldSchedule = !streamScheduled
             if shouldSchedule { streamScheduled = true }
             stateLock.unlock()
@@ -213,23 +193,15 @@ package final class FrameApplier {
                 stateLock.unlock()
                 return
             }
-            var candidates: [(key: WindowId, item: Item)] = []
-            candidates.reserveCapacity(streaming.count)
-            for (id, entry) in streaming {
-                if entry.landing == landings[id, default: 0] {
-                    candidates.append((id, entry.item))
-                }
-            }
+            let candidates = Array(streaming)
             streaming.removeAll(keepingCapacity: true)
             stateLock.unlock()
-            // One pass over the queued frames: each frame's liveness was read twice, under a
-            // lock, by the three filters. (Dec 18)
             var work: [(key: WindowId, item: Item)] = []
             work.reserveCapacity(candidates.count)
             var refused = 0
-            for entry in candidates where entry.item.lifetime.isValid {
-                if entry.item.isLive {
-                    work.append(entry)
+            for (id, item) in candidates where item.lifetime.isValid {
+                if item.isLive {
+                    work.append((id, item))
                 } else {
                     refused += 1
                 }

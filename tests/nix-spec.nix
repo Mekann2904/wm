@@ -9,10 +9,14 @@ let
   rows = [
     [ "FramePipeline" "frame" "" ]
     [ "FramePipeline" "frame-fs" "" ]
+    [ "FocusCompletion" "focus-fix" "" ]
+    [ "FocusCompletion" "focus-bug" "Error: Invariant NoStaleCompletion is violated." ]
     [ "Ring" "ring-fix" "" ]
     [ "Ring" "ring-bug" "Error: Invariant StoppedStaysHidden is violated." ]
     [ "WindowStrand" "strand-fix" "" ]
     [ "WindowStrand" "strand-bug" "Error: Temporal properties were violated." ]
+    [ "GraftOrigin" "graft-fix" "" ]
+    [ "GraftOrigin" "graft-bug" "Error: Invariant HomeWhenOnline is violated." ]
     [ "WorkspaceStore" "store-fix" "" ]
     [ "WorkspaceStore" "store-bug" "Error: Invariant NoGhost is violated." ]
     [ "StatePipeline" "state-fix" "" ]
@@ -52,5 +56,5 @@ pkgs.runCommand "wm-spec-check" { nativeBuildInputs = [ pkgs.tlaplus ]; } ''
   chmod -R u+w spec
   cd spec
   ${builtins.concatStringsSep "\n" (map check rows)}
-  echo "spec: ${toString (builtins.length rows)} configurations of 5 models end as their names say" > "$out"
+  echo "spec: ${toString (builtins.length rows)} configurations of 7 models end as their names say" > "$out"
 ''

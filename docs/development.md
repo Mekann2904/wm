@@ -48,6 +48,8 @@ Some scripts require kitty or a second display. Exit 2 means the script could no
 
 ### Benchmarks
 
+See [benchmarks.md](benchmarks.md) for recorded release-mode benchmark results and graphs.
+
 Use a release build of `wm-diagnostics`. Start with `--bench` for the model, `--bench-scan` for window discovery, or `--bench-tick` for the engine loop.
 
 Run `swift run -c release wm-diagnostics --bench-layout` to check tiling and measure column changes without moving real windows.

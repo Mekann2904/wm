@@ -209,9 +209,9 @@ package final class DarwinPlatform: PlatformPort {
         @inline(__always) func unlock() { storage.withUnsafeMutablePointerToElements { os_unfair_lock_unlock($0) } }
     }
 
-    private static let sessionMemoTTL: CFTimeInterval = 0.05
+    private static let sessionMemoTTLNs: UInt64 = 500_000_000
     private static let sessionMemoLock = SessionMemoLock()
-    private static var sessionMemo: (at: CFTimeInterval, blind: Bool)?
+    private static var sessionMemo: (atNs: UInt64, blind: Bool)?
     private static var sessionMemoGeneration = 0
 
     package static func invalidateSessionMemo() {
@@ -222,9 +222,9 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package var sessionIsBlind: Bool {
-        let now = CFAbsoluteTimeGetCurrent()
+        let nowNs = DispatchTime.now().uptimeNanoseconds
         Self.sessionMemoLock.lock()
-        if let cached = Self.sessionMemo, now - cached.at < Self.sessionMemoTTL {
+        if let cached = Self.sessionMemo, nowNs &- cached.atNs < Self.sessionMemoTTLNs {
             let blind = cached.blind
             Self.sessionMemoLock.unlock()
             return blind
@@ -232,9 +232,10 @@ package final class DarwinPlatform: PlatformPort {
         let generation = Self.sessionMemoGeneration
         Self.sessionMemoLock.unlock()
         let blind = SessionSight.isUnavailable(cfDictionary: CGSessionCopyCurrentDictionary())
+        let finishedNs = DispatchTime.now().uptimeNanoseconds
         Self.sessionMemoLock.lock()
         if Self.sessionMemoGeneration == generation {
-            Self.sessionMemo = (CFAbsoluteTimeGetCurrent(), blind)
+            Self.sessionMemo = (finishedNs, blind)
         }
         Self.sessionMemoLock.unlock()
         return blind
@@ -260,8 +261,27 @@ package final class DarwinPlatform: PlatformPort {
         SpaceSight.activeSpaceID()
     }
 
+    private static let frontmostLock = SessionMemoLock()
+    private static weak var cachedFrontmostApp: NSRunningApplication?
+    private static var cachedFrontmostPID: pid_t = 0
+
     package var frontmostPID: pid_t? {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        Self.frontmostLock.lock()
+        if Self.cachedFrontmostApp === app {
+            let pid = Self.cachedFrontmostPID
+            Self.frontmostLock.unlock()
+            return pid
+        }
+        Self.frontmostLock.unlock()
+        let pid = app.processIdentifier
+        if pid > 0 {
+            Self.frontmostLock.lock()
+            Self.cachedFrontmostApp = app
+            Self.cachedFrontmostPID = pid
+            Self.frontmostLock.unlock()
+        }
+        return pid
     }
 
     package var pointerLocation: Point? {

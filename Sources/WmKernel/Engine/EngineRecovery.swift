@@ -74,7 +74,8 @@ extension Engine {
         let minAge = DragGate.minimumAge * 2
         let monitors = store.monitors
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
-        var occlusionSuspects: [(WindowRecord, Int)] = []
+        var rawSuspects: [(WindowRecord, Int)] = []
+        var rawUnparked: [(WindowRecord, Box)] = []
 
         @inline(__always)
         func checkMember(_ id: WindowId, workspaceIndex: Int) {
@@ -83,8 +84,7 @@ extension Engine {
                 now - record.createdAt >= minAge,
                 !frameOnSuspendedDisplay(record.frame) else { return }
             if record.offScreen {
-                guard !applier.classifyOwnWriteInFlight(id, now: now) else { return }
-                occlusionSuspects.append((record, workspaceIndex))
+                rawSuspects.append((record, workspaceIndex))
                 return
             }
             guard canPublish(record, to: monitor.id) else { return }
@@ -92,9 +92,7 @@ extension Engine {
             guard !parker.matchesParkedTarget(
                 record.frame, target: target, monitors: monitors
             ) else { return }
-            guard !applier.classifyOwnWriteInFlight(id, now: now) else { return }
-            applier.invalidate(id)
-            applyFrame(id, target, on: monitor.id)
+            rawUnparked.append((record, target))
         }
 
         for index in 0..<workspaces.count where index != active {
@@ -105,6 +103,17 @@ extension Engine {
             if !workspace.floating.isEmpty {
                 for id in workspace.floating.keys { checkMember(id, workspaceIndex: index) }
             }
+        }
+        guard !rawSuspects.isEmpty || !rawUnparked.isEmpty else { return }
+        let (occlusionSuspects, repark): ([(WindowRecord, Int)], [(WindowRecord, Box)]) =
+            applier.withReadOnlyWriteState(now: now) { inFlight, _ in
+                let suspects = rawSuspects.filter { !inFlight($0.0.windowID) }
+                let unparked = rawUnparked.filter { !inFlight($0.0.windowID) }
+                return (suspects, unparked)
+            }
+        for (record, target) in repark {
+            applier.invalidate(record.windowID)
+            applyFrame(record.windowID, target, on: monitor.id)
         }
         guard !occlusionSuspects.isEmpty else { return }
         verifyOcclusionSuspects(occlusionSuspects, monitor: monitor)

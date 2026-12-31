@@ -87,31 +87,47 @@ extension Engine {
         let now = clock()
         let monitors = store.monitors
 
+        var candidates: [(id: WindowId, actual: Box, target: Box, parked: Bool)] = []
+
         @inline(__always)
-        func checkBox(id: WindowId, box: Box, parked: Bool, drifted: inout Bool) {
+        func checkBox(id: WindowId, box: Box, parked: Bool) {
             guard let record = catalog.records[id], !frameWriteSuppressed(record, to: monitor.id),
                 !frameOnSuspendedDisplay(record.frame) else { return }
             if now - record.createdAt < DragGate.minimumAge * 2 { return }
             if changes.isDragging(id) || changes.isResizing(id) { return }
             guard box.overlaps(workArea) else { return }
             if parked {
-                if !applier.classifyOwnWriteInFlight(id, now: now),
-                    !parker.matchesParkedTarget(record.frame, target: box, monitors: monitors)
-                {
-                    applier.invalidate(id)
-                    drifted = true
+                if !parker.matchesParkedTarget(record.frame, target: box, monitors: monitors) {
+                    candidates.append((id, record.frame, box, true))
                 }
                 return
             }
             if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1
                 || abs(record.frame.width - box.width) > 1 || abs(record.frame.height - box.height) > 1
             {
-                guard !applier.isConstrained(id, frame: box),
-                    !applier.classifyOwnWriteInFlight(id, now: now) else { return }
-                Trace.log("drift id=\(id) actual=(\(record.frame.x),\(record.frame.y)) target=(\(box.x),\(box.y))")
-                applier.invalidate(id)
-                drifted = true
+                candidates.append((id, record.frame, box, false))
             }
+        }
+
+        func finishDriftCheck() -> Bool {
+            guard !candidates.isEmpty else { return false }
+            let drifted: [(id: WindowId, actual: Box, target: Box, parked: Bool)] =
+                applier.withReadOnlyWriteState(now: now) { inFlight, isConstrained in
+                    candidates.filter { item in
+                        if item.parked {
+                            return !inFlight(item.id)
+                        }
+                        return !isConstrained(item.id, item.target) && !inFlight(item.id)
+                    }
+                }
+            guard !drifted.isEmpty else { return false }
+            for item in drifted {
+                if !item.parked {
+                    Trace.log("drift id=\(item.id) actual=(\(item.actual.x),\(item.actual.y)) target=(\(item.target.x),\(item.target.y))")
+                }
+                applier.invalidate(item.id)
+            }
+            return true
         }
 
         // Fast zero-allocation path for ordinary column layouts (no page groups, pins, retreat, or fixed-size).
@@ -146,7 +162,6 @@ extension Engine {
                 }
                 viewport = Model.clampViewport(viewport, contentWidth, area.width)
                 let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
-                var drifted = false
                 var x = 0.0
                 for columnIndex in 0..<count {
                     if columnIndex > 0 { x += gap }
@@ -163,32 +178,31 @@ extension Engine {
                                 Box(x: x + area.x - viewport, y: y + area.y, width: colWidth, height: height)
                             )
                             if screenBox.overlaps(area) {
-                                checkBox(id: id, box: screenBox, parked: false, drifted: &drifted)
+                                checkBox(id: id, box: screenBox, parked: false)
                             } else {
                                 let parkedBox = parker.parkedFrame(
                                     windowSize: (screenBox.width, screenBox.height),
                                     monitor: monitor,
                                     corner: corner
                                 )
-                                checkBox(id: id, box: parkedBox, parked: true, drifted: &drifted)
+                                checkBox(id: id, box: parkedBox, parked: true)
                             }
                             y += height
                         }
                     }
                     x += colWidth
                 }
-                return drifted
+                return finishDriftCheck()
             }
         }
 
         let viewportBefore = workspace.state.viewport
         defer { workspace.state.viewport = viewportBefore }
         let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
-        var drifted = false
         for (id, box) in boxes {
-            checkBox(id: id, box: box, parked: parker.isParked(box, monitors: monitors), drifted: &drifted)
+            checkBox(id: id, box: box, parked: parker.isParked(box, monitors: monitors))
         }
-        return drifted
+        return finishDriftCheck()
     }
 
     package static func shouldAdoptFrontmostFocus(

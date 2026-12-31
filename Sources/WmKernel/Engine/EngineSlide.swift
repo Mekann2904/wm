@@ -245,8 +245,10 @@ extension Engine {
             let regionVacant = region.isRegionVacant
             let workArea = monitor.workArea
             let monitors = store.monitors
+            let workspaces = store.workspaces(for: monitor.id)
+            let floatingCount = workspaces.indices.contains(index) ? workspaces[index].floating.count : 0
             var batch: [FrameApplier.BatchWrite] = []
-            batch.reserveCapacity(boxes.count)
+            batch.reserveCapacity(boxes.count + floatingCount)
             for (id, box) in boxes {
                 guard let record = catalog.records[id] else { continue }
                 if frameWriteSuppressed(record, to: monitor.id) { continue }
@@ -277,8 +279,10 @@ extension Engine {
                     )
                 )
             }
+            if floatingCount > 0 {
+                appendFloatingWrites(for: monitor, workspaceIndex: index, into: &batch)
+            }
             applier.enqueueBatch(batch)
-            applyFloating(for: monitor, workspaceIndex: index)
             notePublishedBoxes(boxes, for: monitor)
             if deferred.prunes.remove(monitor.id) != nil {
                 pruneEmptyInactiveWorkspaces(on: monitor.id)

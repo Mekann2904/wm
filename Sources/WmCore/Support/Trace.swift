@@ -68,7 +68,7 @@ public enum Trace {
                 _destinationOverride = newValue
                 isFixtureOverride = newValue?.isFixture ?? false
                 rotationBlocked = false
-                lastStatAt = 0
+                lastStatNs = 0
             }
         }
     }
@@ -88,7 +88,8 @@ public enum Trace {
         ProcessInfo.processInfo.environment["WM_TRACE"] != nil
 
     private static var cachedEnabled = envTraceEnabled
-    private static var lastStatAt = CFAbsoluteTime(0)
+    private static var lastStatNs: UInt64 = 0
+    private static let statIntervalNs: UInt64 = 500_000_000
 
     package static func quickEnabled() -> Bool {
         stateLock.lock()
@@ -97,8 +98,8 @@ public enum Trace {
             stateLock.unlock()
             return active
         }
-        let now = CFAbsoluteTimeGetCurrent()
-        if now - lastStatAt <= 0.5 {
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        if lastStatNs != 0 && nowNs &- lastStatNs <= statIntervalNs {
             let active = cachedEnabled && !rotationBlocked
             stateLock.unlock()
             return active
@@ -108,7 +109,7 @@ public enum Trace {
         let exists = envTraceEnabled || access(markerPath, F_OK) == 0
         stateLock.lock()
         cachedEnabled = exists
-        lastStatAt = now
+        lastStatNs = nowNs
         let active = exists && !rotationBlocked
         stateLock.unlock()
         return active
@@ -206,7 +207,6 @@ public enum Trace {
     /// The file stays open across lines: opening it per line cost two syscalls a
     /// line, and a pointer event traces one line.
     public static func log(_ message: @autoclosure () -> String) {
-        let now: CFAbsoluteTime
         let destination: Destination
         let needsRefresh: Bool
         stateLock.lock()
@@ -217,11 +217,10 @@ public enum Trace {
             }
             destination = _destinationOverride ?? live
             stateLock.unlock()
-            now = CFAbsoluteTimeGetCurrent()
             needsRefresh = false
         } else {
-            now = CFAbsoluteTimeGetCurrent()
-            if now - lastStatAt <= 0.5 {
+            let nowNs = DispatchTime.now().uptimeNanoseconds
+            if lastStatNs != 0 && nowNs &- lastStatNs <= statIntervalNs {
                 if !cachedEnabled || rotationBlocked {
                     stateLock.unlock()
                     return
@@ -230,7 +229,7 @@ public enum Trace {
                 stateLock.unlock()
                 needsRefresh = false
             } else {
-                lastStatAt = now
+                lastStatNs = nowNs
                 destination = _destinationOverride ?? live
                 stateLock.unlock()
                 needsRefresh = true
@@ -247,6 +246,7 @@ public enum Trace {
             }
             guard active else { return }
         }
+        let now = CFAbsoluteTimeGetCurrent()
         let text = message()
         let textCount = text.utf8.count
         let prefixCount = 11 // "[wm-trace] "

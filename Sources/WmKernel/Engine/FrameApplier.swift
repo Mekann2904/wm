@@ -18,14 +18,15 @@ package final class FrameApplier {
 
     private final class WriteTicket {
         private let lock: UnfairLock
-        private var valid = true
+        fileprivate var valid = true
         init(lock: UnfairLock) { self.lock = lock }
         var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
         func cancel() { lock.lock(); valid = false; lock.unlock() }
     }
 
-    private struct Item {
-        let ticket: WriteTicket
+    private final class Item {
+        private let ticketLock: UnfairLock
+        private var valid = true
         let lifetime: WriteTicket
         let record: WindowRecord
         let frame: Box
@@ -34,36 +35,75 @@ package final class FrameApplier {
         let observed: Box
         let verifiable: Bool
         let anchoredRight: Bool
-        let forceSize: Bool
+        var forceSize: Bool
         /// AppKit fits a window to whichever display holds most of it, the one
         /// it still lies on included, so a size written after a move follows
         /// the position.
-        let positionFirst: Bool
+        var positionFirst: Bool
         /// Already parked and staying parked (e.g. an off-screen horizontal-scroll column or
         /// an inactive workspace pre-resize): drains after foreground writes on the same lane
         /// so invisible resizes never delay visible windows.
-        let background: Bool
+        var background: Bool
         var sizeWritten: Bool
         /// The transition the frame belongs to, when a provider asked for it during one.
-        var operation: (any TransitionOperation)? = nil
+        let operation: (any TransitionOperation)?
         /// Monotonic enqueue time for queue-dwell instrumentation.
-        var enqueuedAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+        var enqueuedAt: CFAbsoluteTime
+
+        init(
+            ticketLock: UnfairLock,
+            lifetime: WriteTicket,
+            record: WindowRecord,
+            frame: Box,
+            observed: Box,
+            verifiable: Bool,
+            anchoredRight: Bool,
+            forceSize: Bool,
+            positionFirst: Bool,
+            background: Bool,
+            sizeWritten: Bool,
+            operation: (any TransitionOperation)? = nil,
+            enqueuedAt: CFAbsoluteTime
+        ) {
+            self.ticketLock = ticketLock
+            self.lifetime = lifetime
+            self.record = record
+            self.frame = frame
+            self.observed = observed
+            self.verifiable = verifiable
+            self.anchoredRight = anchoredRight
+            self.forceSize = forceSize
+            self.positionFirst = positionFirst
+            self.background = background
+            self.sizeWritten = sizeWritten
+            self.operation = operation
+            self.enqueuedAt = enqueuedAt
+        }
+
+        var isValid: Bool {
+            ticketLock.lock()
+            let ok = valid && lifetime.valid
+            ticketLock.unlock()
+            return ok
+        }
+
+        func cancel() {
+            ticketLock.lock()
+            valid = false
+            ticketLock.unlock()
+        }
+
         /// Whether the write may still run: the ticket was not cancelled and the
         /// transition the frame belongs to, if any, is still live.
-        var isLive: Bool { ticket.isValid && operation?.isLive != false }
+        var isLive: Bool { isValid && operation?.isLive != false }
 
-        /// This write with the strength of `other`: a forced size or a position-first order
+        /// Strengthens `self` in-place with `other`: a forced size or a position-first order
         /// lasts until a write of the frame has happened, whichever write asked for it.
-        func strengthened(by other: Item) -> Item {
-            Item(
-                ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: observed,
-                verifiable: verifiable, anchoredRight: anchoredRight,
-                forceSize: forceSize || other.forceSize,
-                positionFirst: positionFirst || other.positionFirst,
-                background: background && other.background,
-                sizeWritten: sizeWritten,
-                operation: operation, enqueuedAt: min(enqueuedAt, other.enqueuedAt)
-            )
+        func strengthen(by other: Item) {
+            forceSize = forceSize || other.forceSize
+            positionFirst = positionFirst || other.positionFirst
+            background = background && other.background
+            if other.enqueuedAt < enqueuedAt { enqueuedAt = other.enqueuedAt }
         }
     }
 
@@ -86,6 +126,7 @@ package final class FrameApplier {
         private var verifyAttempts: [WindowId: Int] = [:]
         private var settling: [WindowId: (frame: Box, since: TimeInterval)] = [:]
         private var verifyWake: AnyObject?
+        private var verifyWakeDeadline: TimeInterval?
         private var drainScheduled = false
         private var streaming: [WindowId: Item] = [:]
         private var streamScheduled = false
@@ -99,21 +140,19 @@ package final class FrameApplier {
             self.clock = clock
         }
 
-        private func queueLandingLocked(_ incoming: Item) -> PendingRetry? {
-            let id = incoming.record.windowID
-            var item = incoming
-            if let waiting = desired[id], waiting.frame == item.frame {
-                item = item.strengthened(by: waiting)
+        private func queueLandingLocked(_ item: Item) -> PendingRetry? {
+            let id = item.record.windowID
+            if let waiting = desired.updateValue(item, forKey: id), waiting.frame == item.frame {
+                item.strengthen(by: waiting)
             }
             // A queued glide must not overwrite a later landing when the two drains run out of order.
             if !streaming.isEmpty { streaming[id] = nil }
-            if latest[id]?.frame != item.frame {
-                retryCounts[id] = 0
+            let prevLatest = latest.updateValue(item, forKey: id)
+            if prevLatest?.frame != item.frame {
+                if !retryCounts.isEmpty { retryCounts[id] = nil }
                 if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
                 if !verifyAt.isEmpty { verifyAt[id] = nil }
             }
-            latest[id] = item
-            desired[id] = item
             return pendingRetries.isEmpty ? nil : pendingRetries.removeValue(forKey: id)
         }
 
@@ -169,18 +208,10 @@ package final class FrameApplier {
                 stateLock.unlock()
                 return
             }
-            var item = item
             if let waiting = streaming[id], waiting.forceSize, !item.forceSize {
                 // The frame that was to write the size again is superseded
                 // before the lane wrote it; the newest frame carries it.
-                item = Item(
-                    ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
-                    observed: item.observed,
-                    verifiable: item.verifiable, anchoredRight: item.anchoredRight,
-                    forceSize: true, positionFirst: item.positionFirst, background: false,
-                    sizeWritten: item.sizeWritten,
-                    operation: item.operation
-                )
+                item.forceSize = true
             }
             streaming[id] = item
             let shouldSchedule = !streamScheduled
@@ -324,9 +355,14 @@ package final class FrameApplier {
                 stateLock.unlock()
 
                 // Every write before this one gave the default timeout back, so this one runs under it.
-                for (id, item) in ordered(pending) {
+                let flushItems = Array(pending.values)
+                let prevBoxes = owner?.lastWrittenBoxes(for: flushItems) ?? Array(repeating: nil, count: flushItems.count)
+                let order = flushItems.count <= 1 ? Array(flushItems.indices) : orderedOrder(flushItems, previousBoxes: prevBoxes)
+                for idx in order {
+                    let item = flushItems[idx]
+                    let id = item.record.windowID
                     guard item.isLive else { continue }
-                    let previous = owner?.lastWrittenBox(id)
+                    let previous = prevBoxes[idx]
                     let ok = owner?.applyFrame(
                         item.record,
                         item.frame,
@@ -340,11 +376,14 @@ package final class FrameApplier {
                         item.forceSize,
                         item.sizeWritten
                     ).applied ?? false
-                    if ok { owner?.recordLastWritten(id, item.frame, ticket: item.ticket) }
-                    owner?.clearPending(id, ticket: item.ticket)
+                    if ok {
+                        owner?.recordLastWrittenBatch([(item: item, clearPending: true)])
+                    } else {
+                        owner?.clearPending(id, ticket: item)
+                    }
                     owner?.report(
                         ok ? .succeeded(item.record) : .failed(item.record),
-                        ticket: item.ticket
+                        ticket: item
                     )
                 }
             }
@@ -357,9 +396,8 @@ package final class FrameApplier {
         private func handOver(_ id: WindowId, _ item: Item) {
             stateLock.lock()
             defer { stateLock.unlock() }
-            guard var newer = desired[id], FrameApplier.boxesEqual(newer.frame, item.frame) else { return }
-            newer = newer.strengthened(by: item)
-            desired[id] = newer
+            guard let newer = desired[id], FrameApplier.boxesEqual(newer.frame, item.frame) else { return }
+            newer.strengthen(by: item)
         }
 
         private func drain() {
@@ -369,48 +407,74 @@ package final class FrameApplier {
             drainScheduled = false
             let isStopped = stopped
             stateLock.unlock()
+            guard let owner else { return }
             guard !isStopped else {
-                for (id, item) in work { owner?.clearPending(id, ticket: item.ticket) }
+                owner.clearPendingBatch(Array(work.values))
                 return
             }
             guard !work.isEmpty else { return }
 
-            let orderedWork = work.count <= 1 ? Array(work) : ordered(work)
-            let callCount = orderedWork.reduce(into: 0) { total, entry in
-                total += expectedAXCallCount(entry.key, item: entry.value)
+            var items: [Item] = []
+            items.reserveCapacity(work.count)
+            for item in work.values { items.append(item) }
+            let prevBoxes = owner.lastWrittenBoxes(for: items)
+            var callCount = 0
+            for i in 0..<items.count {
+                callCount += expectedAXCallCount(items[i], previous: prevBoxes[i])
             }
+            let orderedIndices = items.count <= 1 ? [0] : orderedOrder(items, previousBoxes: prevBoxes)
             let callTimeout = InteractionLatencyPolicy.frameCallTimeout(
                 callCount: callCount
             )
-            let startedAt = CFAbsoluteTimeGetCurrent()
-            let oldestEnqueuedAt = orderedWork.reduce(startedAt) { min($0, $1.value.enqueuedAt) }
-            Trace.log("drain begin pid=\(lane.pid) windows=\(work.count) calls=\(callCount) wait=\(Trace.ms(oldestEnqueuedAt, startedAt))")
-            for (id, item) in orderedWork {
+            let traceOn = Trace.quickEnabled()
+            let startedAt = traceOn ? CFAbsoluteTimeGetCurrent() : 0
+            if traceOn {
+                var oldestEnqueuedAt = startedAt
+                for idx in orderedIndices {
+                    let t = items[idx].enqueuedAt
+                    if t < oldestEnqueuedAt { oldestEnqueuedAt = t }
+                }
+                Trace.log("drain begin pid=\(lane.pid) windows=\(orderedIndices.count) calls=\(callCount) wait=\(Trace.ms(oldestEnqueuedAt, startedAt))")
+            }
+            var verifyDirty = false
+            var appliedWrites: [(item: Item, verifyDeadline: TimeInterval)] = []
+            appliedWrites.reserveCapacity(orderedIndices.count)
+            for idx in orderedIndices {
+                let item = items[idx]
+                let id = item.record.windowID
                 guard item.lifetime.isValid else { continue }
                 guard item.isLive else {
-                    Trace.log("transition op=\(item.operation?.id ?? 0) refused landing window=\(id): not live")
+                    if traceOn {
+                        Trace.log("transition op=\(item.operation?.id ?? 0) refused landing window=\(id): not live")
+                    }
                     handOver(id, item)
-                    owner?.clearPending(id, ticket: item.ticket)
+                    owner.clearPending(id, ticket: item)
                     continue
                 }
-                let previous = owner?.lastWrittenBox(id)
+                let previous = prevBoxes[idx]
                 if !item.forceSize,
                     let previous, FrameApplier.boxesEqual(previous, item.frame)
                 {
-                    if item.verifiable, owner?.lastWrittenWasStreamed(id) == true {
-                        stateLock.lock()
-                        settling[id] = nil
+                    let wasStreamed = item.verifiable && owner.lastWrittenWasStreamed(id)
+                    stateLock.lock()
+                    if wasStreamed {
+                        if !settling.isEmpty { settling[id] = nil }
                         verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
-                        scheduleVerifyWakeLocked()
-                        stateLock.unlock()
+                        verifyDirty = true
                     }
-                    complete(id, item: item, result: nil)
+                    let current = !stopped && latest[id] === item && item.isLive
+                    if current && !retryCounts.isEmpty { retryCounts[id] = nil }
+                    let stillPending = current && (desired[id] != nil || (!pendingRetries.isEmpty && pendingRetries[id] != nil))
+                    stateLock.unlock()
+                    if current, !stillPending {
+                        owner.clearPending(id, ticket: item)
+                    }
                     continue
                 }
 
-                let writeStart = CFAbsoluteTimeGetCurrent()
+                let writeStart = traceOn ? CFAbsoluteTimeGetCurrent() : 0
                 windowWriter.setCallTimeout(item.record, seconds: Double(callTimeout))
-                let outcome = owner?.applyFrame(
+                let outcome = owner.applyFrame(
                     item.record,
                     item.frame,
                     previous ?? item.observed,
@@ -422,32 +486,70 @@ package final class FrameApplier {
                                 )),
                     item.forceSize,
                     item.sizeWritten
-                ) ?? ApplyOutcome(applied: false, sizeWritten: item.sizeWritten)
+                )
                 windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
-                    Trace.Metrics.record(.frameWrites)
-                    owner?.recordLastWritten(id, item.frame, ticket: item.lifetime)
-                    if item.verifiable {
-                        stateLock.lock()
-                        settling[id] = nil
-                        verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
-                        scheduleVerifyWakeLocked()
-                        stateLock.unlock()
+                    let verifyDeadline = item.verifiable
+                        ? clock.now() + InteractionLatencyPolicy.frameVerificationDelay
+                        : 0
+                    if traceOn {
+                        Trace.log("write ok id=\(id) pid=\(lane.pid) owner=\(item.record.ownerName) \(Trace.ms(writeStart))")
                     }
-                    guard isLatest(id, item) else { continue }
-                    Trace.log("write ok id=\(id) pid=\(lane.pid) owner=\(item.record.ownerName) \(Trace.ms(writeStart))")
-                    complete(id, item: item, result: .succeeded(item.record))
+                    appliedWrites.append((item, verifyDeadline))
                 } else {
-                    var retried = item
-                    retried.sizeWritten = outcome.sizeWritten
-                    scheduleRetryOrFail(id, item: retried, writeStartedAt: writeStart)
+                    item.sizeWritten = outcome.sizeWritten
+                    scheduleRetryOrFail(id, item: item, writeStartedAt: writeStart)
                 }
             }
-            Trace.log("drain end pid=\(lane.pid) total=\(Trace.ms(startedAt))")
+            var batchSucceeded: [Item] = []
+            var writtenBatch: [(item: Item, clearPending: Bool)] = []
+            if !appliedWrites.isEmpty {
+                Trace.Metrics.record(.frameWrites, appliedWrites.count)
+                writtenBatch.reserveCapacity(appliedWrites.count)
+                batchSucceeded.reserveCapacity(appliedWrites.count)
+                stateLock.lock()
+                let hasRetries = !retryCounts.isEmpty
+                let hasPendingRetries = !pendingRetries.isEmpty
+                let hasSettling = !settling.isEmpty
+                let hasDesired = !desired.isEmpty
+                for entry in appliedWrites {
+                    let item = entry.item
+                    let id = item.record.windowID
+                    if item.verifiable {
+                        if hasSettling { settling[id] = nil }
+                        verifyAt[id] = entry.verifyDeadline
+                        verifyDirty = true
+                    }
+                    let current = !stopped && latest[id] === item && item.isLive
+                    if current && hasRetries { retryCounts[id] = nil }
+                    let stillPending = current && ((hasDesired && desired[id] != nil)
+                        || (hasPendingRetries && pendingRetries[id] != nil))
+                    let clear = current && !stillPending
+                    writtenBatch.append((item, clear))
+                    if clear {
+                        batchSucceeded.append(item)
+                    }
+                }
+                if verifyDirty {
+                    scheduleVerifyWakeLocked()
+                }
+                stateLock.unlock()
+                owner.recordLastWrittenBatch(writtenBatch)
+            } else if verifyDirty {
+                stateLock.lock()
+                scheduleVerifyWakeLocked()
+                stateLock.unlock()
+            }
+            if !batchSucceeded.isEmpty {
+                owner.reportBatch(succeeded: batchSucceeded, failed: [])
+            }
+            if traceOn {
+                Trace.log("drain end pid=\(lane.pid) total=\(Trace.ms(startedAt))")
+            }
         }
 
-        private func expectedAXCallCount(_ id: WindowId, item: Item) -> Int {
-            let reference = owner?.lastWrittenBox(id) ?? item.observed
+        private func expectedAXCallCount(_ item: Item, previous: Box?) -> Int {
+            let reference = previous ?? item.observed
             let sizeChanges = reference.width != item.frame.width
                 || reference.height != item.frame.height
             let positionChanges = abs(reference.x - item.frame.x) >= 0.5
@@ -459,48 +561,70 @@ package final class FrameApplier {
             return (writesSize ? 1 : 0) + (writesPosition ? 1 : 0)
         }
 
-        private func ordered(_ work: [WindowId: Item]) -> [(key: WindowId, value: Item)] {
-            var hasRightwardMotion = false
-            let horizontalRight = work.allSatisfy { id, item in
-                guard !item.background else { return true }
-                let from = owner?.lastWrittenBox(id) ?? item.observed
-                if item.frame.x > from.x { hasRightwardMotion = true }
-                return item.frame.x >= from.x
-                    && item.frame.y == from.y
-                    && item.frame.width == from.width && item.frame.height == from.height
-            }
-            let movesRight = horizontalRight && hasRightwardMotion
-            return work.sorted { left, right in
-                if left.value.background != right.value.background {
-                    return !left.value.background
-                }
-                if abs(left.value.frame.x - right.value.frame.x) > 0.5 {
-                    return movesRight ? left.value.frame.x > right.value.frame.x
-                        : left.value.frame.x < right.value.frame.x
-                }
-                if abs(left.value.frame.y - right.value.frame.y) > 0.5 {
-                    return left.value.frame.y < right.value.frame.y
-                }
-                return left.key < right.key
-            }
+        private struct OrderKey {
+            let background: Bool
+            let x: Double
+            let y: Double
+            let id: WindowId
+            let index: Int
         }
 
-        private func isLatest(_ id: WindowId, _ item: Item) -> Bool {
-            stateLock.lock()
-            defer { stateLock.unlock() }
-            guard !stopped, let current = latest[id] else { return false }
-            return current.ticket === item.ticket && item.isLive
+        private func orderedOrder(_ work: [Item], previousBoxes: [Box?]) -> [Int] {
+            var hasRightwardMotion = false
+            var horizontalRight = true
+            for i in 0..<work.count {
+                let item = work[i]
+                if item.background { continue }
+                let from = previousBoxes[i] ?? item.observed
+                if item.frame.x > from.x { hasRightwardMotion = true }
+                if !(item.frame.x >= from.x
+                    && item.frame.y == from.y
+                    && item.frame.width == from.width && item.frame.height == from.height)
+                {
+                    horizontalRight = false
+                    break
+                }
+            }
+            let movesRight = horizontalRight && hasRightwardMotion
+            var keys: [OrderKey] = []
+            keys.reserveCapacity(work.count)
+            for i in 0..<work.count {
+                let item = work[i]
+                keys.append(OrderKey(
+                    background: item.background,
+                    x: item.frame.x,
+                    y: item.frame.y,
+                    id: item.record.windowID,
+                    index: i
+                ))
+            }
+            keys.sort { left, right in
+                if left.background != right.background {
+                    return !left.background
+                }
+                if abs(left.x - right.x) > 0.5 {
+                    return movesRight ? left.x > right.x : left.x < right.x
+                }
+                if abs(left.y - right.y) > 0.5 {
+                    return left.y < right.y
+                }
+                return left.id < right.id
+            }
+            var result: [Int] = []
+            result.reserveCapacity(keys.count)
+            for key in keys { result.append(key.index) }
+            return result
         }
 
         private func complete(_ id: WindowId, item: Item, result: WriteResult?) {
             stateLock.lock()
-            let current = latest[id]?.ticket === item.ticket && item.isLive
-            if current { retryCounts[id] = 0 }
-            let stillPending = desired[id] != nil || pendingRetries[id] != nil
+            let current = latest[id] === item && item.isLive
+            if current && !retryCounts.isEmpty { retryCounts[id] = nil }
+            let stillPending = desired[id] != nil || (!pendingRetries.isEmpty && pendingRetries[id] != nil)
             stateLock.unlock()
             guard current, !stillPending else { return }
-            owner?.clearPending(id, ticket: item.ticket)
-            if let result { owner?.report(result, ticket: item.ticket) }
+            owner?.clearPending(id, ticket: item)
+            if let result { owner?.report(result, ticket: item) }
         }
 
         private func scheduleRetryOrFail(
@@ -509,7 +633,7 @@ package final class FrameApplier {
             writeStartedAt: CFAbsoluteTime
         ) {
             stateLock.lock()
-            guard !stopped, latest[id]?.ticket === item.ticket, item.isLive else {
+            guard !stopped, latest[id] === item, item.isLive else {
                 stateLock.unlock()
                 return
             }
@@ -520,7 +644,7 @@ package final class FrameApplier {
             guard let delay = InteractionLatencyPolicy.frameRetryDelay(count: count) else {
                 Trace.log("write FAILED id=\(id) pid=\(lane.pid) \(Trace.ms(writeStartedAt))")
                 stateLock.lock()
-                let shouldInvalidate = !stopped && latest[id]?.ticket === item.ticket && item.isLive
+                let shouldInvalidate = !stopped && latest[id] === item && item.isLive
                 stateLock.unlock()
                 if shouldInvalidate {
                     owner?.invalidate(id)
@@ -532,7 +656,7 @@ package final class FrameApplier {
             Trace.Metrics.record(.frameRetries)
             Trace.log("write busy-retry id=\(id) pid=\(lane.pid) lane=\(delay)s \(Trace.ms(writeStartedAt))")
             stateLock.lock()
-            guard !stopped, latest[id]?.ticket === item.ticket, item.isLive else {
+            guard !stopped, latest[id] === item, item.isLive else {
                 stateLock.unlock()
                 return
             }
@@ -549,6 +673,7 @@ package final class FrameApplier {
             if let wake = verifyWake { clock.cancel(wake) }
             retryWake = nil
             verifyWake = nil
+            verifyWakeDeadline = nil
         }
 
         private func scheduleRetryWakeLocked() {
@@ -562,10 +687,17 @@ package final class FrameApplier {
         }
 
         private func scheduleVerifyWakeLocked() {
+            guard !stopped, let next = verifyAt.values.min() else {
+                if let wake = verifyWake { clock.cancel(wake) }
+                verifyWake = nil
+                verifyWakeDeadline = nil
+                return
+            }
+            if verifyWake != nil, let current = verifyWakeDeadline, current <= next {
+                return
+            }
             if let wake = verifyWake { clock.cancel(wake) }
-            verifyWake = nil
-            guard !stopped, let next = verifyAt.values.min()
-            else { return }
+            verifyWakeDeadline = next
             verifyWake = clock.schedule(lane, max(0, next - clock.now())) { [weak self] in
                 self?.fireDueVerifications()
             }
@@ -579,6 +711,7 @@ package final class FrameApplier {
             }
             verifyAttempts[id] = nil
             verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
+            verifyWakeDeadline = nil
             scheduleVerifyWakeLocked()
             stateLock.unlock()
         }
@@ -588,6 +721,7 @@ package final class FrameApplier {
             verifyAt[id] = nil
             verifyAttempts[id] = nil
             settling[id] = nil
+            verifyWakeDeadline = nil
             scheduleVerifyWakeLocked()
             stateLock.unlock()
         }
@@ -609,6 +743,7 @@ package final class FrameApplier {
             let now = clock.now()
             stateLock.lock()
             verifyWake = nil
+            verifyWakeDeadline = nil
             var comparable: [WindowId: Item] = [:]
             for (id, deadline) in verifyAt where deadline <= now {
                 verifyAt[id] = nil
@@ -641,7 +776,7 @@ package final class FrameApplier {
             for (id, item) in comparable {
                 // A write another one superseded, or one whose frame cannot be read, is verified by
                 // what follows it: its attempts end here, or outstanding would list it for good.
-                guard item.isLive, latest[id]?.ticket === item.ticket, let frame = observed[id] else {
+                guard item.isLive, latest[id] === item, let frame = observed[id] else {
                     verifyAttempts[id] = nil
                     settling[id] = nil
                     continue
@@ -683,7 +818,7 @@ package final class FrameApplier {
             for (id, item, frame) in mismatches {
                 let target = item.frame
                 Trace.log("verify mismatch id=\(id) pid=\(lane.pid) target=(\(target.x),\(target.y),\(target.width)x\(target.height)) observed=(\(frame.x),\(frame.y),\(frame.width)x\(frame.height))")
-                owner?.reportMismatch(id, target: target, observed: frame, ticket: item.ticket)
+                owner?.reportMismatch(id, target: target, observed: frame, ticket: item)
             }
         }
 
@@ -694,7 +829,7 @@ package final class FrameApplier {
             let due = pendingRetries.filter { $0.value.deadline <= now }
             for (id, pending) in due {
                 pendingRetries[id] = nil
-                if !stopped, latest[id]?.ticket === pending.item.ticket, pending.item.isLive {
+                if !stopped, latest[id] === pending.item, pending.item.isLive {
                     desired[id] = pending.item
                 }
             }
@@ -717,21 +852,27 @@ package final class FrameApplier {
     private var writers: [pid_t: ApplicationWriter] = [:]
     private var acceptingWrites = true
 
-    private let cacheLock = UnfairLock()
-    private let ticketLock = UnfairLock()
-    private var pendingFrames: Set<WindowId> = []
-    private var windowPids: [WindowId: pid_t] = [:]
-    private var writeTickets: [WindowId: WriteTicket] = [:]
-    private var writeLifetimes: [WindowId: WriteTicket] = [:]
-    private var lastWritten: [WindowId: Box] = [:]
-    private var lastWrittenAt: [WindowId: CFAbsoluteTime] = [:]
-    private var lastWrittenByStream: Set<WindowId> = []
     package struct AcceptedConstraint {
         let target: Box
         let shown: Box?
     }
 
-    private var constraints: [WindowId: AcceptedConstraint] = [:]
+    private struct WindowCacheEntry {
+        var pid: pid_t = 0
+        var pending: Bool = false
+        var streamed: Bool = false
+        var ticket: Item?
+        var lifetime: WriteTicket?
+        var lastWritten: Box?
+        var lastWrittenAt: CFAbsoluteTime?
+        var constraint: AcceptedConstraint?
+    }
+
+    private let cacheLock = UnfairLock()
+    private let ticketLock = UnfairLock()
+    private var windowCache: [WindowId: WindowCacheEntry] = [:]
+    private var pendingCount = 0
+    private var constraintCount = 0
 
     /// Where a write, its timeout, a read-back and the application's lane come from.
     package let windowWriter: any WindowWriter
@@ -824,9 +965,11 @@ package final class FrameApplier {
 
     func invalidate(_ id: WindowId) {
         cacheLock.lock()
-        lastWritten[id] = nil
-        lastWrittenAt[id] = nil
-        lastWrittenByStream.remove(id)
+        if let idx = windowCache.index(forKey: id) {
+            windowCache.values[idx].lastWritten = nil
+            windowCache.values[idx].lastWrittenAt = nil
+            windowCache.values[idx].streamed = false
+        }
         cacheLock.unlock()
     }
 
@@ -857,32 +1000,64 @@ package final class FrameApplier {
         }
         lanesLock.unlock()
 
+        let now = CFAbsoluteTimeGetCurrent()
+        let id = record.windowID
+        let item: Item
         cacheLock.lock()
-        windowPids[record.windowID] = record.pid
-        if !constraints.isEmpty, let constraint = constraints[record.windowID] {
-            if FrameApplier.verificationMatch(constraint.target, frame) {
+        if let idx = windowCache.index(forKey: id) {
+            windowCache.values[idx].pid = record.pid
+            if let constraint = windowCache.values[idx].constraint {
+                if FrameApplier.verificationMatch(constraint.target, frame) {
+                    cacheLock.unlock()
+                    return
+                }
+                windowCache.values[idx].constraint = nil
+                constraintCount -= 1
+            }
+            if !forceSize, !windowCache.values[idx].pending,
+                !windowCache.values[idx].streamed,
+                let prev = windowCache.values[idx].lastWritten,
+                FrameApplier.boxesEqual(prev, frame)
+            {
                 cacheLock.unlock()
                 return
             }
-            constraints[record.windowID] = nil
-        }
-        let ticket = WriteTicket(lock: ticketLock)
-        writeTickets[record.windowID]?.cancel()
-        writeTickets[record.windowID] = ticket
-        pendingFrames.insert(record.windowID)
-        let lifetime: WriteTicket
-        if let existing = writeLifetimes[record.windowID] {
-            lifetime = existing
+            let lifetime: WriteTicket
+            if let existing = windowCache.values[idx].lifetime {
+                lifetime = existing
+            } else {
+                lifetime = WriteTicket(lock: ticketLock)
+                windowCache.values[idx].lifetime = lifetime
+            }
+            item = Item(
+                ticketLock: ticketLock, lifetime: lifetime, record: record, frame: frame,
+                observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight,
+                forceSize: forceSize, positionFirst: positionFirst, background: background,
+                sizeWritten: false, operation: operation, enqueuedAt: now
+            )
+            windowCache.values[idx].ticket?.cancel()
+            windowCache.values[idx].ticket = item
+            if !windowCache.values[idx].pending {
+                windowCache.values[idx].pending = true
+                pendingCount += 1
+            }
         } else {
-            lifetime = WriteTicket(lock: ticketLock)
-            writeLifetimes[record.windowID] = lifetime
+            let lifetime = WriteTicket(lock: ticketLock)
+            item = Item(
+                ticketLock: ticketLock, lifetime: lifetime, record: record, frame: frame,
+                observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight,
+                forceSize: forceSize, positionFirst: positionFirst, background: background,
+                sizeWritten: false, operation: operation, enqueuedAt: now
+            )
+            windowCache[id] = WindowCacheEntry(
+                pid: record.pid, pending: true, streamed: false,
+                ticket: item, lifetime: lifetime
+            )
+            pendingCount += 1
         }
         cacheLock.unlock()
-        registerEcho(record.windowID)
-        writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, background: background, sizeWritten: false, operation: operation),
-            isFresh: true
-        )
+        registerEcho(id)
+        writer.enqueue(item, isFresh: true)
     }
 
     struct BatchWrite {
@@ -909,7 +1084,6 @@ package final class FrameApplier {
 
         // 1. Resolve ApplicationWriter per write under a single lanesLock acquisition.
         var resolvedWriters: [ApplicationWriter] = []
-        resolvedWriters.reserveCapacity(writes.count)
         let firstPid = writes[0].record.pid
         var singlePid = true
         lanesLock.lock()
@@ -925,12 +1099,16 @@ package final class FrameApplier {
             lastWriter = ApplicationWriter(owner: self, lane: windowWriter.lane(for: firstPid), writer: windowWriter, clock: clock)
             writers[firstPid] = lastWriter
         }
-        for w in writes {
-            let pid = w.record.pid
+        for i in 1..<writes.count {
+            let pid = writes[i].record.pid
             if pid == lastPid {
-                resolvedWriters.append(lastWriter)
+                if !singlePid { resolvedWriters.append(lastWriter) }
             } else {
-                singlePid = false
+                if singlePid {
+                    singlePid = false
+                    resolvedWriters.reserveCapacity(writes.count)
+                    for _ in 0..<i { resolvedWriters.append(lastWriter) }
+                }
                 let writer: ApplicationWriter
                 if let existing = writers[pid] {
                     writer = existing
@@ -946,49 +1124,75 @@ package final class FrameApplier {
         lanesLock.unlock()
 
         // 2. Issue tickets and update caches under a single cacheLock acquisition.
+        let now = CFAbsoluteTimeGetCurrent()
         var items: [Item] = []
         var itemWriters: [ApplicationWriter] = []
         items.reserveCapacity(writes.count)
         if !singlePid { itemWriters.reserveCapacity(writes.count) }
         cacheLock.lock()
-        let hasConstraints = !constraints.isEmpty
         for i in 0..<writes.count {
             let w = writes[i]
             let id = w.record.windowID
-            windowPids[id] = w.record.pid
-            if hasConstraints, let constraint = constraints[id] {
-                if FrameApplier.verificationMatch(constraint.target, w.frame) {
+            let item: Item
+            if let idx = windowCache.index(forKey: id) {
+                windowCache.values[idx].pid = w.record.pid
+                if let constraint = windowCache.values[idx].constraint {
+                    if FrameApplier.verificationMatch(constraint.target, w.frame) {
+                        continue
+                    }
+                    windowCache.values[idx].constraint = nil
+                    constraintCount -= 1
+                }
+                if !w.forceSize, !windowCache.values[idx].pending,
+                    !windowCache.values[idx].streamed,
+                    let prev = windowCache.values[idx].lastWritten,
+                    FrameApplier.boxesEqual(prev, w.frame)
+                {
                     continue
                 }
-                constraints[id] = nil
-            }
-            let ticket = WriteTicket(lock: ticketLock)
-            writeTickets[id]?.cancel()
-            writeTickets[id] = ticket
-            pendingFrames.insert(id)
-            let lifetime: WriteTicket
-            if let existing = writeLifetimes[id] {
-                lifetime = existing
-            } else {
-                lifetime = WriteTicket(lock: ticketLock)
-                writeLifetimes[id] = lifetime
-            }
-            items.append(
-                Item(
-                    ticket: ticket, lifetime: lifetime, record: w.record, frame: w.frame,
+                let lifetime: WriteTicket
+                if let existing = windowCache.values[idx].lifetime {
+                    lifetime = existing
+                } else {
+                    lifetime = WriteTicket(lock: ticketLock)
+                    windowCache.values[idx].lifetime = lifetime
+                }
+                item = Item(
+                    ticketLock: ticketLock, lifetime: lifetime, record: w.record, frame: w.frame,
                     observed: w.record.frame, verifiable: w.verifiable,
                     anchoredRight: w.anchoredRight, forceSize: w.forceSize,
                     positionFirst: w.positionFirst, background: w.background,
-                    sizeWritten: false, operation: nil
+                    sizeWritten: false, operation: nil, enqueuedAt: now
                 )
-            )
+                windowCache.values[idx].ticket?.cancel()
+                windowCache.values[idx].ticket = item
+                if !windowCache.values[idx].pending {
+                    windowCache.values[idx].pending = true
+                    pendingCount += 1
+                }
+            } else {
+                let lifetime = WriteTicket(lock: ticketLock)
+                item = Item(
+                    ticketLock: ticketLock, lifetime: lifetime, record: w.record, frame: w.frame,
+                    observed: w.record.frame, verifiable: w.verifiable,
+                    anchoredRight: w.anchoredRight, forceSize: w.forceSize,
+                    positionFirst: w.positionFirst, background: w.background,
+                    sizeWritten: false, operation: nil, enqueuedAt: now
+                )
+                windowCache[id] = WindowCacheEntry(
+                    pid: w.record.pid, pending: true, streamed: false,
+                    ticket: item, lifetime: lifetime
+                )
+                pendingCount += 1
+            }
+            items.append(item)
             if !singlePid { itemWriters.append(resolvedWriters[i]) }
         }
         cacheLock.unlock()
         guard !items.isEmpty else { return }
 
         // 3. Register echoes under a single echoLock and single timestamp read.
-        let echoDeadline = CFAbsoluteTimeGetCurrent() + echoDuration
+        let echoDeadline = now + echoDuration
         echoLock.lock()
         for item in items {
             pendingEchoes[item.record.windowID] = echoDeadline
@@ -1035,20 +1239,31 @@ package final class FrameApplier {
         }
         lanesLock.unlock()
 
-        cacheLock.lock()
-        windowPids[record.windowID] = record.pid
+        let id = record.windowID
         let lifetime: WriteTicket
-        if let existing = writeLifetimes[record.windowID] {
-            lifetime = existing
+        cacheLock.lock()
+        if let idx = windowCache.index(forKey: id) {
+            windowCache.values[idx].pid = record.pid
+            if let existing = windowCache.values[idx].lifetime {
+                lifetime = existing
+            } else {
+                lifetime = WriteTicket(lock: ticketLock)
+                windowCache.values[idx].lifetime = lifetime
+            }
         } else {
             lifetime = WriteTicket(lock: ticketLock)
-            writeLifetimes[record.windowID] = lifetime
+            windowCache[id] = WindowCacheEntry(pid: record.pid, lifetime: lifetime)
         }
         cacheLock.unlock()
-        registerEcho(record.windowID)
-        writer.glide(id: record.windowID)
+        registerEcho(id)
+        writer.glide(id: id)
         writer.stream(
-            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, background: false, sizeWritten: false, operation: operation)
+            Item(
+                ticketLock: ticketLock, lifetime: lifetime, record: record, frame: frame,
+                observed: record.frame, verifiable: false, anchoredRight: anchoredRight,
+                forceSize: forceSize, positionFirst: false, background: false, sizeWritten: false,
+                operation: operation, enqueuedAt: CFAbsoluteTimeGetCurrent()
+            )
         )
     }
 
@@ -1056,15 +1271,20 @@ package final class FrameApplier {
         var byPID: [pid_t: Set<WindowId>] = [:]
         cacheLock.lock()
         for id in windowIDs {
-            writeTickets.removeValue(forKey: id)?.cancel()
-            writeLifetimes.removeValue(forKey: id)?.cancel()
-            if let pid = windowPids[id] { byPID[pid, default: []].insert(id) }
-            if pendingFrames.contains(id) {
-                lastWritten[id] = nil
-                lastWrittenAt[id] = nil
-                lastWrittenByStream.remove(id)
+            guard let idx = windowCache.index(forKey: id) else { continue }
+            windowCache.values[idx].ticket?.cancel()
+            windowCache.values[idx].ticket = nil
+            windowCache.values[idx].lifetime?.cancel()
+            windowCache.values[idx].lifetime = nil
+            let pid = windowCache.values[idx].pid
+            if pid != 0 { byPID[pid, default: []].insert(id) }
+            if windowCache.values[idx].pending {
+                windowCache.values[idx].pending = false
+                pendingCount -= 1
+                windowCache.values[idx].lastWritten = nil
+                windowCache.values[idx].lastWrittenAt = nil
+                windowCache.values[idx].streamed = false
             }
-            pendingFrames.remove(id)
         }
         cacheLock.unlock()
         lanesLock.lock()
@@ -1075,17 +1295,16 @@ package final class FrameApplier {
 
     package func forget(window id: WindowId) {
         cacheLock.lock()
-        writeTickets.removeValue(forKey: id)?.cancel()
-        writeLifetimes.removeValue(forKey: id)?.cancel()
-        let pid = windowPids.removeValue(forKey: id)
-        pendingFrames.remove(id)
-        lastWritten[id] = nil
-        lastWrittenAt[id] = nil
-        lastWrittenByStream.remove(id)
-        constraints[id] = nil
+        let old = windowCache.removeValue(forKey: id)
+        if let old {
+            old.ticket?.cancel()
+            old.lifetime?.cancel()
+            if old.pending { pendingCount -= 1 }
+            if old.constraint != nil { constraintCount -= 1 }
+        }
         cacheLock.unlock()
 
-        if let pid {
+        if let pid = old?.pid, pid != 0 {
             lanesLock.lock()
             let writer = writers[pid]
             lanesLock.unlock()
@@ -1103,16 +1322,17 @@ package final class FrameApplier {
         writer?.cancel()
 
         cacheLock.lock()
-        let ids = windowPids.compactMap { $0.value == pid ? $0.key : nil }
+        var ids: [WindowId] = []
+        for (id, entry) in windowCache where entry.pid == pid {
+            ids.append(id)
+        }
         for id in ids {
-            writeTickets.removeValue(forKey: id)?.cancel()
-            writeLifetimes.removeValue(forKey: id)?.cancel()
-            windowPids[id] = nil
-            pendingFrames.remove(id)
-            lastWritten[id] = nil
-            lastWrittenAt[id] = nil
-            lastWrittenByStream.remove(id)
-            constraints[id] = nil
+            if let old = windowCache.removeValue(forKey: id) {
+                old.ticket?.cancel()
+                old.lifetime?.cancel()
+                if old.pending { pendingCount -= 1 }
+                if old.constraint != nil { constraintCount -= 1 }
+            }
         }
         cacheLock.unlock()
         echoLock.lock()
@@ -1120,16 +1340,49 @@ package final class FrameApplier {
         echoLock.unlock()
     }
 
-    private func clearPending(_ id: WindowId, ticket: WriteTicket? = nil) {
+    private func clearPending(_ id: WindowId, ticket: Item? = nil) {
         cacheLock.lock()
-        if ticket == nil || writeTickets[id] === ticket { pendingFrames.remove(id) }
+        if let idx = windowCache.index(forKey: id),
+            windowCache.values[idx].pending,
+            ticket == nil || windowCache.values[idx].ticket === ticket
+        {
+            windowCache.values[idx].pending = false
+            pendingCount -= 1
+        }
+        cacheLock.unlock()
+    }
+
+    private func clearPendingBatch(_ items: [Item]) {
+        guard !items.isEmpty else { return }
+        cacheLock.lock()
+        for item in items {
+            let id = item.record.windowID
+            if let idx = windowCache.index(forKey: id),
+                windowCache.values[idx].pending,
+                windowCache.values[idx].ticket === item
+            {
+                windowCache.values[idx].pending = false
+                pendingCount -= 1
+            }
+        }
         cacheLock.unlock()
     }
 
     private func lastWrittenBox(_ id: WindowId) -> Box? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return lastWritten[id]
+        return windowCache[id]?.lastWritten
+    }
+
+    private func lastWrittenBoxes(for items: [Item]) -> [Box?] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        var result: [Box?] = []
+        result.reserveCapacity(items.count)
+        for item in items {
+            result.append(windowCache[item.record.windowID]?.lastWritten)
+        }
+        return result
     }
 
     /// Whether the cached frame is a glide's, written without a read-back: a landing on it
@@ -1137,40 +1390,88 @@ package final class FrameApplier {
     private func lastWrittenWasStreamed(_ id: WindowId) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return lastWrittenByStream.contains(id)
+        return windowCache[id]?.streamed ?? false
     }
 
     /// A read-back confirmed the windows at their cached frames: a landing on them needs no new one.
     private func verified(_ ids: [WindowId]) {
         cacheLock.lock()
-        for id in ids { lastWrittenByStream.remove(id) }
+        for id in ids {
+            if let idx = windowCache.index(forKey: id) {
+                windowCache.values[idx].streamed = false
+            }
+        }
         cacheLock.unlock()
     }
 
-    private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {
+    private func recordLastWrittenBatch(_ entries: [(item: Item, clearPending: Bool)]) {
+        let now = CFAbsoluteTimeGetCurrent()
         cacheLock.lock()
-        guard ticket.isValid else { cacheLock.unlock(); return }
-        lastWritten[id] = box
-        lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
-        lastWrittenByStream.remove(id)
+        for entry in entries {
+            let item = entry.item
+            let id = item.record.windowID
+            if let idx = windowCache.index(forKey: id) {
+                if item.lifetime.isValid {
+                    windowCache.values[idx].lastWritten = item.frame
+                    windowCache.values[idx].lastWrittenAt = now
+                    windowCache.values[idx].streamed = false
+                }
+                if entry.clearPending, windowCache.values[idx].pending,
+                    windowCache.values[idx].ticket === item
+                {
+                    windowCache.values[idx].pending = false
+                    pendingCount -= 1
+                }
+            } else if item.lifetime.isValid {
+                windowCache[id] = WindowCacheEntry(
+                    pid: item.record.pid, lastWritten: item.frame, lastWrittenAt: now
+                )
+            }
+        }
         cacheLock.unlock()
     }
 
     private func recordLastWritten(_ id: WindowId, _ box: Box) {
+        let now = CFAbsoluteTimeGetCurrent()
         cacheLock.lock()
-        lastWritten[id] = box
-        lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
-        lastWrittenByStream.insert(id)
+        if let idx = windowCache.index(forKey: id) {
+            windowCache.values[idx].lastWritten = box
+            windowCache.values[idx].lastWrittenAt = now
+            windowCache.values[idx].streamed = true
+        } else {
+            windowCache[id] = WindowCacheEntry(
+                streamed: true, lastWritten: box, lastWrittenAt: now
+            )
+        }
         cacheLock.unlock()
     }
 
-    private func report(_ result: WriteResult, ticket: WriteTicket) {
+    private func report(_ result: WriteResult, ticket: Item) {
         guard let report = onWriteResults else { return }
         DispatchQueue.main.async {
             guard ticket.isValid else { return }
             switch result {
             case .succeeded(let record): report([record], [])
             case .failed(let record): report([], [record])
+            }
+        }
+    }
+
+    private func reportBatch(succeeded: [Item], failed: [Item]) {
+        guard let report = onWriteResults else { return }
+        DispatchQueue.main.async {
+            var ok: [WindowRecord] = []
+            if !succeeded.isEmpty {
+                ok.reserveCapacity(succeeded.count)
+                for item in succeeded where item.isValid { ok.append(item.record) }
+            }
+            var bad: [WindowRecord] = []
+            if !failed.isEmpty {
+                bad.reserveCapacity(failed.count)
+                for item in failed where item.isValid { bad.append(item.record) }
+            }
+            if !ok.isEmpty || !bad.isEmpty {
+                report(ok, bad)
             }
         }
     }
@@ -1183,7 +1484,7 @@ package final class FrameApplier {
     package func isConstrained(_ id: WindowId, frame: Box) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        guard let constraint = constraints[id] else { return false }
+        guard constraintCount > 0, let constraint = windowCache[id]?.constraint else { return false }
         return FrameApplier.verificationMatch(constraint.target, frame)
     }
 
@@ -1206,22 +1507,28 @@ package final class FrameApplier {
     package func accept(_ id: WindowId, infeasible target: Box, shown: Box? = nil) {
         Trace.log("frame accepted id=\(id) target=(\(target.x),\(target.y),\(target.width)x\(target.height))")
         cacheLock.lock()
-        constraints[id] = AcceptedConstraint(target: target, shown: shown)
+        if let idx = windowCache.index(forKey: id) {
+            if windowCache.values[idx].constraint == nil { constraintCount += 1 }
+            windowCache.values[idx].constraint = AcceptedConstraint(target: target, shown: shown)
+        } else {
+            constraintCount += 1
+            windowCache[id] = WindowCacheEntry(constraint: AcceptedConstraint(target: target, shown: shown))
+        }
         cacheLock.unlock()
         writer(for: id)?.acceptVerification(id)
     }
 
     private func writer(for id: WindowId) -> ApplicationWriter? {
         cacheLock.lock()
-        let pid = windowPids[id]
+        let pid = windowCache[id]?.pid
         cacheLock.unlock()
-        guard let pid else { return nil }
+        guard let pid, pid != 0 else { return nil }
         lanesLock.lock()
         defer { lanesLock.unlock() }
         return writers[pid]
     }
 
-    private func reportMismatch(_ id: WindowId, target: Box, observed: Box, ticket: WriteTicket) {
+    private func reportMismatch(_ id: WindowId, target: Box, observed: Box, ticket: Item) {
         DispatchQueue.main.async { [weak self] in
             guard ticket.isValid else { return }
             self?.onFrameMismatch?(id, target, observed)
@@ -1231,12 +1538,18 @@ package final class FrameApplier {
     package var hasPendingWork: Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return !pendingFrames.isEmpty
+        return pendingCount > 0
     }
 
     package func unsettledWrites() -> (queued: Set<WindowId>, verifying: Set<WindowId>) {
         cacheLock.lock()
-        let queued = pendingFrames
+        var queued: Set<WindowId> = []
+        if pendingCount > 0 {
+            queued.reserveCapacity(pendingCount)
+            for (id, entry) in windowCache where entry.pending {
+                queued.insert(id)
+            }
+        }
         cacheLock.unlock()
         lanesLock.lock()
         let current = writers.isEmpty ? [] : Array(writers.values)
@@ -1253,7 +1566,15 @@ package final class FrameApplier {
     package func acceptedConstraints() -> [WindowId: AcceptedConstraint] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return constraints
+        guard constraintCount > 0 else { return [:] }
+        var result: [WindowId: AcceptedConstraint] = [:]
+        result.reserveCapacity(constraintCount)
+        for (id, entry) in windowCache {
+            if let constraint = entry.constraint {
+                result[id] = constraint
+            }
+        }
+        return result
     }
 
     /// `now` is the engine's clock: the lane stamps a write with the system's time, and a suite
@@ -1261,12 +1582,40 @@ package final class FrameApplier {
     func classifyOwnWriteInFlight(_ id: WindowId, observed: Box? = nil, now: CFAbsoluteTime) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
+        guard let entry = windowCache[id] else { return false }
         return Self.ownWriteInFlight(
-            pending: pendingFrames.contains(id),
-            lastWritten: lastWritten[id],
-            writtenAt: lastWrittenAt[id],
+            pending: entry.pending,
+            lastWritten: entry.lastWritten,
+            writtenAt: entry.lastWrittenAt,
             observed: observed,
             now: now
+        )
+    }
+
+    /// Runs `body` under a single `cacheLock` acquisition so batch callers (reconcile drift and
+    /// inactive-parking sweeps) can query in-flight and constraint state without N lock round trips.
+    func withReadOnlyWriteState<T>(
+        now: CFAbsoluteTime,
+        _ body: (_ inFlight: (WindowId) -> Bool, _ isConstrained: (WindowId, Box) -> Bool) -> T
+    ) -> T {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let hasConstraints = constraintCount > 0
+        return body(
+            { id in
+                guard let entry = windowCache[id] else { return false }
+                return Self.ownWriteInFlight(
+                    pending: entry.pending,
+                    lastWritten: entry.lastWritten,
+                    writtenAt: entry.lastWrittenAt,
+                    observed: nil,
+                    now: now
+                )
+            },
+            { id, frame in
+                guard hasConstraints, let constraint = windowCache[id]?.constraint else { return false }
+                return FrameApplier.verificationMatch(constraint.target, frame)
+            }
         )
     }
 

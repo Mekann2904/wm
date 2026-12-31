@@ -170,12 +170,15 @@ public final class WindowCatalog {
         removedIDs.removeAll(keepingCapacity: true)
         var missing: [WindowId] = []
         var managedCount = 0
+        let hasOwnerPIDs = scan.listed != nil && !scan.ownerPIDs.isEmpty
+        let hasSeen = !scan.seen.isEmpty
         for id in scan.knownAtScanStart {
             guard let record = records[id] else { continue }
             managedCount += 1
-            if !scan.seen.contains(id) { missing.append(id) }
-            if scan.listed != nil, let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
-                record.pid > 0, listedOwner != record.pid, record.createdAt < scan.observedAt {
+            if !hasSeen || !scan.seen.contains(id) { missing.append(id) }
+            if hasOwnerPIDs, let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
+                record.pid > 0, listedOwner != record.pid, record.createdAt < scan.observedAt
+            {
                 recycledIDs.insert(id)
             }
         }

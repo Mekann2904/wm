@@ -264,19 +264,19 @@ package final class Engine {
             lastLayoutBoxOwners[monitor.id] = published
         }
         var changed = !sameKeys
-        if sameKeys {
+        if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
             for (id, box) in boxes {
                 if lastLayoutBoxes[id] != box {
                     changed = true
                     break
                 }
             }
-        }
-        if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
             if changed { lastLayoutBoxes = boxes }
         } else {
             for (id, box) in boxes {
-                lastLayoutBoxes[id] = box
+                if lastLayoutBoxes.updateValue(box, forKey: id) != box {
+                    changed = true
+                }
             }
         }
         if changed {
@@ -783,6 +783,9 @@ package final class Engine {
                     var totalWindows = 0
                     for column in columns { totalWindows += column.count }
                     result.reserveCapacity(totalWindows)
+                    if count > visible {
+                        parked.reserveCapacity(totalWindows)
+                    }
                     var x = 0.0
                     for columnIndex in 0..<count {
                         if columnIndex > 0 { x += gap }

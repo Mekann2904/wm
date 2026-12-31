@@ -60,21 +60,62 @@ extension Engine {
         releaseStaleLayoutPins(in: context)
     }
 
+    func appendFloatingWrites(
+        for monitor: MonitorInfo,
+        workspaceIndex: Int,
+        into batch: inout [FrameApplier.BatchWrite]
+    ) {
+        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
+        let workspace = context.workspace
+        guard !workspace.floating.isEmpty else { return }
+        let pin = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
+        guard pin?.solitary != true else { return }
+        let hasPinned = !pinnedPlacements.isEmpty
+        let regionVacant = region.isRegionVacant
+        let workArea = monitor.workArea
+        let monitors = store.monitors
+        for (id, savedFrame) in workspace.floating {
+            if hasPinned && pinnedPlacements[id] != nil { continue }
+            if id == pin?.window { continue }
+            guard let record = catalog.records[id] else { continue }
+            let landing = floatLanding(savedFrame, of: workspace, on: monitor)
+            if frameWriteSuppressed(record, to: monitor.id) { continue }
+            if changes.isDragging(id) || changes.isResizing(id) {
+                Trace.log("refused write-during-gesture id=\(id) frame=(\(landing.x),\(landing.y))")
+                continue
+            }
+            let frame = record.writableFrame(landing)
+            let previous = lastApplied[id] ?? record.frame
+            lastApplied[id] = frame
+            let parked = parker.isParked(frame, monitors: monitors)
+            let wasParked = parker.isParked(previous, monitors: monitors)
+            let anchoredRight = !regionVacant && region.regionWindow(id)
+            let positionFirst = !parked && !anchoredRight && !wasParked
+                && FrameApplier.positionBeforeSize(
+                    reference: previous, target: frame, workArea: workArea
+                )
+            batch.append(
+                FrameApplier.BatchWrite(
+                    record: record,
+                    frame: frame,
+                    verifiable: !parked,
+                    anchoredRight: anchoredRight,
+                    forceSize: false,
+                    positionFirst: positionFirst,
+                    background: parked && wasParked
+                )
+            )
+        }
+    }
+
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
         let workspace = context.workspace
-        guard !workspace.floating.isEmpty || !pinnedPlacements.isEmpty else { return }
-        let pin = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
-        let solitaryPin = pin?.solitary == true
-        if !solitaryPin {
-            for (id, savedFrame) in workspace.floating {
-                if pinnedPlacements[id] != nil { continue }
-                if id == pin?.window { continue }
-                guard catalog.records[id] != nil else { continue }
-                let frame = floatLanding(savedFrame, of: workspace, on: monitor)
-                applyFrame(id, frame, on: monitor.id)
-            }
-        }
+        guard !workspace.floating.isEmpty else { return }
+        var batch: [FrameApplier.BatchWrite] = []
+        batch.reserveCapacity(workspace.floating.count)
+        appendFloatingWrites(for: monitor, workspaceIndex: workspaceIndex, into: &batch)
+        applier.enqueueBatch(batch)
     }
 
     /// A shutdown restore writes a window wherever it is, on another Space or minimized: with
@@ -332,51 +373,107 @@ extension Engine {
         guard let monitor = store.monitor(with: monitorID),
             let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let workspace = context.workspace
+        let columns = workspace.state.columns
         let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex)
-        let layout = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex).boxes
-        func size(_ id: WindowId) -> (width: Double, height: Double)? {
-            layout[id].map { ($0.width, $0.height) }
-        }
-        let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
+        let monitors = store.monitors
+        let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
+        let regionVacant = region.isRegionVacant
+        var totalMembers = workspace.floating.count
+        for column in columns { totalMembers += column.count }
+        var batch: [FrameApplier.BatchWrite] = []
+        batch.reserveCapacity(totalMembers)
         var resized: [WindowId] = []
-        for column in workspace.state.columns {
-            for id in column {
-                guard let record = catalog.records[id] else { continue }
-                let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: size(id))
-                let before = lastApplied[id] ?? record.frame
-                if writeFrame(id, frame, on: monitor.id, knownParked: true),
-                    before.width != frame.width || before.height != frame.height
-                {
-                    resized.append(id)
-                }
+        let trackResized = slidesAnimate && abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
+
+        @inline(__always)
+        func queueParked(_ id: WindowId, record: WindowRecord, frame rawFrame: Box) {
+            if frameWriteSuppressed(record, to: monitor.id) { return }
+            if changes.isDragging(id) || changes.isResizing(id) {
+                Trace.log("refused write-during-gesture id=\(id) frame=(\(rawFrame.x),\(rawFrame.y))")
+                return
             }
-        }
-        for id in Array(workspace.floating.keys) {
-            guard let record = catalog.records[id] else { continue }
-            let current = lastApplied[id] ?? record.frame
-            // A pinned free window is written at the pin's frame, not at the one it keeps. Its
-            // stored frame is the one the workspace gives back when the pin ends.
-            if !parker.isParked(current, monitors: store.monitors), id != pinned?.pin.window {
-                workspace.floating[id] = current
-            }
-            let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
-            let floatingSize = landing.map { ($0.width, $0.height) }
-            let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: floatingSize)
-            let before = lastApplied[id] ?? record.frame
-            if writeFrame(id, frame, on: monitor.id, knownParked: true),
-                before.width != frame.width || before.height != frame.height
-            {
+            let frame = record.writableFrame(rawFrame)
+            let previous = lastApplied[id] ?? record.frame
+            lastApplied[id] = frame
+            let wasParked = parker.isParked(previous, monitors: monitors)
+            let anchoredRight = !regionVacant && region.regionWindow(id)
+            batch.append(
+                FrameApplier.BatchWrite(
+                    record: record,
+                    frame: frame,
+                    verifiable: false,
+                    anchoredRight: anchoredRight,
+                    forceSize: false,
+                    positionFirst: false,
+                    background: wasParked
+                )
+            )
+            if trackResized, previous.width != frame.width || previous.height != frame.height {
                 resized.append(id)
             }
         }
+
+        if workspace.state.pageGroups.isEmpty, pins.providers.isEmpty, !workspace.overlayRetreat,
+            !columns.isEmpty, !catalog.hasSizeConstraints(in: columns)
+        {
+            let policy = modelPolicy(on: monitor.id)
+            Model.normalizeDisplayedPage(&workspace.state, policy: policy)
+            let area = tilingArea(for: monitor)
+            let count = columns.count
+            let pageColumns = min(count, policy.visibleColumns)
+            let gap = max(config.innerGap, 0)
+            let gapFraction = area.width > 0 ? gap / area.width : 0
+            let fraction = pageColumns <= 1
+                ? 1.0
+                : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+            let colWidth = max(1, (area.width * fraction).rounded())
+            let rowGapFraction = area.height > 0 ? max(0, gap / area.height) : 0
+            for column in columns {
+                let rowCount = column.count
+                guard rowCount > 0 else { continue }
+                let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
+                let rowHeight = max(1, (area.height * (available / Double(rowCount))).rounded())
+                let tileSize = (colWidth, rowHeight)
+                for id in column {
+                    guard let record = catalog.records[id] else { continue }
+                    let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: tileSize)
+                    queueParked(id, record: record, frame: frame)
+                }
+            }
+        } else {
+            let layout = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex).boxes
+            for column in columns {
+                for id in column {
+                    guard let record = catalog.records[id] else { continue }
+                    let size = layout[id].map { ($0.width, $0.height) }
+                    let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: size)
+                    queueParked(id, record: record, frame: frame)
+                }
+            }
+        }
+
+        if !workspace.floating.isEmpty {
+            for id in Array(workspace.floating.keys) {
+                guard let record = catalog.records[id] else { continue }
+                let current = lastApplied[id] ?? record.frame
+                // A pinned free window is written at the pin's frame, not at the one it keeps. Its
+                // stored frame is the one the workspace gives back when the pin ends.
+                if !parker.isParked(current, monitors: monitors), id != pinned?.pin.window {
+                    workspace.floating[id] = current
+                }
+                let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
+                let floatingSize = landing.map { ($0.width, $0.height) }
+                let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: floatingSize)
+                queueParked(id, record: record, frame: frame)
+            }
+        }
+        applier.enqueueBatch(batch)
         // The slide's snapshots are keyed by size: a window resized here has none until its
         // workspace's neighbours warm again, and the switch to it would capture the window itself.
         // The warm waits for the resize to be written; a capture of the queued resize reads the
         // window at its old size. Only workspaces adjacent to the active one warm snapshots here;
         // distant workspaces still pre-resize and warm once the user moves beside them.
-        if slidesAnimate, !resized.isEmpty,
-            abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
-        {
+        if trackResized, !resized.isEmpty {
             snapshotWarms.formUnion(resized)
         }
     }

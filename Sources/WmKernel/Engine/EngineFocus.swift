@@ -545,6 +545,65 @@ extension Engine {
         workspace.state.focused = focused
         if isLayoutPin(focused) { return }
         guard let position = findWindow(focused, in: workspace.state) else { return }
+        let columns = workspace.state.columns
+        if workspace.state.pageGroups.isEmpty, !columns.isEmpty, !catalog.hasSizeConstraints(in: columns) {
+            let area = tilingArea(for: monitor)
+            let tilingWidth = area.width
+            let count = columns.count
+            let visible = visibleColumns(on: monitor.id)
+            let policy = LayoutPolicy(visibleColumns: visible)
+            let pageColumns = min(count, visible)
+            let gap = max(config.innerGap, 0)
+            let gapFraction = tilingWidth > 0 ? gap / tilingWidth : 0
+            let fraction = pageColumns <= 1
+                ? 1.0
+                : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+            let colWidth = tilingWidth * fraction
+            let stride = colWidth + gap
+            let contentWidth = Double(count) * colWidth + Double(count - 1) * gap
+            let focusedX = Double(position.column) * stride
+            let leftOfPage = focusedX < workspace.state.viewport
+            let rightOfPage = focusedX + colWidth > workspace.state.viewport + tilingWidth
+            let page: DisplayedPage?
+            if leftOfPage || rightOfPage {
+                page = Model.pageForColumn(
+                    workspace.state,
+                    policy: policy,
+                    column: position.column,
+                    direction: rightOfPage ? 1 : -1
+                )
+            } else {
+                let epsilon = 1e-6
+                let minEdge = workspace.state.viewport + epsilon
+                let maxEdge = workspace.state.viewport + tilingWidth - epsilon
+                var firstHit = -1
+                var hitCount = 0
+                for c in 0..<count where !columns[c].isEmpty {
+                    let cx = Double(c) * stride
+                    if cx + colWidth > minEdge && cx < maxEdge {
+                        if hitCount == 0 { firstHit = c }
+                        hitCount += 1
+                    }
+                }
+                if hitCount >= visible {
+                    page = DisplayedPage(anchorWindow: columns[firstHit][0], columnCount: visible)
+                } else {
+                    page = nil
+                }
+            }
+            if page == nil, workspace.state.displayedPage != nil { return }
+            workspace.state.displayedPage = page
+            Model.normalizeDisplayedPage(&workspace.state, policy: policy)
+            if let validPage = workspace.state.displayedPage {
+                for c in 0..<count {
+                    if columns[c].contains(validPage.anchorWindow) {
+                        workspace.state.viewport = Model.clampViewport(Double(c) * stride, contentWidth, tilingWidth)
+                        break
+                    }
+                }
+            }
+            return
+        }
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
         guard let focusedBox = geometry.boxes[focused] else { return }
         let tilingWidth = tilingArea(for: monitor).width

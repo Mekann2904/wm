@@ -24,7 +24,7 @@ Each display has its own workspaces. Turning the grid off saves the column order
 
 ## Keyboard shortcuts
 
-Hold Eisu (英数) to use the [default controls](../README.md#everyday-controls). Eisu + Q, W, E, or R moves a window left, up, down, or right. Option + Z toggles Zen mode.
+Hold Eisu (英数) to use the [default controls](../README.md#everyday-controls). Eisu + Q runs `close`, just like the default Command + Q binding. Eisu + W sends Command + W to the active app. Eisu + E opens your home folder in Finder. Eisu + R reloads the wm configuration. Option + Z toggles Zen mode.
 
 Press Eisu + G to switch to a Windows Steam game and again to return to the previous app. On other keyboards, add `"ctrl+opt+g" = "focus game"` under `[binds]`. The shortcut changes app focus without resizing the game. Wine exposes the Steam library's position but not its size through Accessibility. With the Steam bridge's `~/.config/mac-steam-bridge/resize-window` helper installed, wm can resize the library down to 1010 × 600. Without the helper, wm moves the library at its current size.
 

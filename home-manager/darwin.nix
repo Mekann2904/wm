@@ -146,7 +146,7 @@ let
           wmUp || warnEcho "wm: no daemon of this generation answers after $wmTarget was started ($(wmWho "$(wmAsk)")). See launchctl print $wmTarget, then run: launchctl kickstart -k $wmTarget"
         fi
       fi
-      ${lib.optionalString barJob '' '${launchctl}' kickstart -k "gui/$UID/${barLabel}" >/dev/null 2>&1 || true ''}
+      ${lib.optionalString barJob "'${launchctl}' kickstart -k \"gui/$UID/${barLabel}\" >/dev/null 2>&1 || true"}
     fi
     set -e
   '';

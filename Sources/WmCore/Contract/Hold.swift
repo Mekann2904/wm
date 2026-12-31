@@ -7,9 +7,14 @@ import Foundation
 public struct PluginHoldSpec {
     public let keyCode: UInt16
     public let window: Double
+    public let singlePressKeys: Set<UInt16>
     public let request: (UInt16) -> Ipc.Request?
 
-    public init(keyCode: UInt16, window: Double, request: @escaping (UInt16) -> Ipc.Request?) {
+    public init(
+        keyCode: UInt16, window: Double, singlePressKeys: Set<UInt16> = [],
+        request: @escaping (UInt16) -> Ipc.Request?
+    ) {
+        self.singlePressKeys = singlePressKeys
         self.keyCode = keyCode
         self.window = window
         self.request = request

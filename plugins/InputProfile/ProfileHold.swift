@@ -1,12 +1,15 @@
+import Carbon.HIToolbox
 import WmCore
 
-/// The JIS Eisu modal layer: hold 英数 with no modifier and the home row moves
-/// windows, pans and switches workspaces, Tab toggles the overview and 2, 3, 4
-/// set the visible columns. A hold that uses no key re-posts the tap so the
-/// input-method switch still fires.
+/// A tap without a chord still switches the input method.
 enum ProfileHold {
     static let window: Double = 0.3
-    static let moveKeys: [UInt16: String] = [12: "left", 13: "up", 14: "down", 15: "right"]
+    static let singlePress: [UInt16: Ipc.Request] = [
+        UInt16(kVK_ANSI_Q): Ipc.Request(command: "close"),
+        UInt16(kVK_ANSI_W): Ipc.Request(command: "input-profile:cmd-w"),
+        UInt16(kVK_ANSI_E): Ipc.Request(command: "input-profile:finder"),
+        UInt16(kVK_ANSI_R): Ipc.Request(command: "reload-config"),
+    ]
     static let panKeys: [UInt16: String] = [0: "-1", 3: "+1"]
     static let workspaceKeys: [UInt16: String] = [1: "prev", 2: "next"]
     static let columnKeys: [UInt16: String] = [19: "2", 20: "3", 21: "4"]
@@ -14,9 +17,7 @@ enum ProfileHold {
     static let gameKey: UInt16 = 5
 
     static func request(_ keyCode: UInt16) -> Ipc.Request? {
-        if let direction = moveKeys[keyCode] {
-            return Ipc.Request(command: "move", args: [direction])
-        }
+        if let action = singlePress[keyCode] { return action }
         if let pan = panKeys[keyCode] {
             return Ipc.Request(command: "pan", args: [pan])
         }
@@ -36,6 +37,8 @@ enum ProfileHold {
     }
 
     static func makeSpec() -> PluginHoldSpec {
-        PluginHoldSpec(keyCode: KeyNames.eisuKeyCode, window: window, request: request)
+        PluginHoldSpec(
+            keyCode: KeyNames.eisuKeyCode, window: window, singlePressKeys: Set(singlePress.keys), request: request
+        )
     }
 }

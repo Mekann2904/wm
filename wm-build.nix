@@ -688,9 +688,7 @@ PLUGIN
     linked() { case " ''${plugins[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
     if linked Wallpaper; then
       printf '[binds]\ncmd+w = "wallpaper:toggle"\n' > check-config-plugin-bind.toml
-      if ./wm --config check-config-plugin-bind.toml check-config > check-config-plugin-bind.log 2>&1; then
-        echo "wm check-config knows the plugin commands of this build: 1"
-      else
+      if ! ./wm --config check-config-plugin-bind.toml check-config > check-config-plugin-bind.log 2>&1; then
         echo "wm check-config does not know a plugin command of this build"
         cat check-config-plugin-bind.log
         exit 1
@@ -698,9 +696,7 @@ PLUGIN
     fi
     if linked Panel; then
       printf '[panel]\nwidth = 420\n\n[panel.app.1]\nowner-name = "kitty"\n' > check-config-alias.toml
-      if ./wm --config check-config-alias.toml check-config > check-config-alias.log 2>&1; then
-        echo "wm check-config reads a plugin's section under its alias while the plugin is linked: 1"
-      else
+      if ! ./wm --config check-config-alias.toml check-config > check-config-alias.log 2>&1; then
         echo "wm check-config reports a plugin's section written under its alias"
         cat check-config-alias.log
         exit 1
@@ -713,29 +709,34 @@ PLUGIN
         cat check-config-alias-twice.log
         exit 1
       fi
-      echo "wm check-config reports a section the file names both ways, once: 1"
     fi
     if [ ''${#plugins[@]} -gt 0 ]; then
       first="$(grep -o 'name: "[a-z0-9-]*"' Sources/CLI/InstalledPlugins.swift | head -1 | cut -d'"' -f2)"
       printf '[plugin.%s]\nunread = 1\n' "$first" > check-config-keys.toml
-      if ./wm --config check-config-keys.toml check-config > check-config-keys.log 2>&1; then
-        echo "wm check-config leaves the keys of a claimed section to the running plugin: $first"
-      else
+      if ! ./wm --config check-config-keys.toml check-config > check-config-keys.log 2>&1; then
         echo "wm check-config judges the keys of a claimed section"
         cat check-config-keys.log
         exit 1
       fi
       printf '[plugin.%s.table.1]\nkey = 1\n' "$first" > check-config-table.toml
-      if ./wm --config check-config-table.toml check-config > check-config-table.log 2>&1; then
-        echo "wm check-config counts a table under a plugin's section as that plugin's: $first"
-      else
+      if ! ./wm --config check-config-table.toml check-config > check-config-table.log 2>&1; then
         echo "wm check-config reports a table under an installed plugin's section"
         cat check-config-table.log
         exit 1
       fi
     fi
-    echo "wm check-config reports an unclaimed section and a missing file, and accepts an empty configuration: 1"
-    ./wm-diagnostics --self-test
+    echo "CLI and configuration checks: PASS"
+    if ./wm-diagnostics --self-test > self-test.log 2>&1; then
+      if [ "''${WM_VERBOSE_TESTS:-0}" = 1 ]; then
+        cat self-test.log
+      fi
+      echo "wm-diagnostics self-tests: PASS"
+    else
+      status=$?
+      cat self-test.log >&2
+      echo "wm-diagnostics self-tests: FAIL (exit $status)" >&2
+      exit "$status"
+    fi
     runHook postCheck
   '';
 

@@ -13,6 +13,15 @@ swift build -Xswiftc -swift-version -Xswiftc 5
 
 A successful run prints `model tests passed`. Only `wm-diagnostics` includes the test suites and benchmarks.
 
+Nix summarizes successful checks and prints the full self-test log on failure. To see the full log on success, run `wm-diagnostics` as above or set `WM_VERBOSE_TESTS` on the Nix derivation:
+
+```bash
+nix build -L --no-link --impure --expr '
+  (builtins.getFlake ("git+file://" + toString ./.)).packages.aarch64-darwin.default.overrideAttrs {
+    WM_VERBOSE_TESTS = "1";
+  }'
+```
+
 | Goal | Command |
 |---|---|
 | Build with the pinned Nix dependencies | `nix build .#default` |

@@ -497,9 +497,9 @@ package final class InputController: InputExtensionClaiming {
             }
             if eisuHeld, keyCode != hold?.keyCode { eisuChordUsed = true }
             if let request = eisu.request {
-                // A held key repeats; a toggle must fire once per press, or the
-                // repeats would toggle it back.
-                if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, !Self.repeatsWhileHeld(request) {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                    hold?.singlePressKeys.contains(keyCode) == true || !Self.repeatsWhileHeld(request)
+                {
                     return false
                 }
                 keyHandler?(request)

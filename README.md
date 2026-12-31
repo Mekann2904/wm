@@ -40,6 +40,10 @@ Apply the configuration. In **System Settings → Privacy & Security → Accessi
 
 | Action | Command | Default shortcut |
 |---|---|---|
+| Close the focused window | `wm close` | Eisu + Q or Command + Q |
+| Send Command + W to the active app | `wm input-profile:cmd-w` | Eisu + W |
+| Open the home folder in Finder | `wm input-profile:finder` | Eisu + E |
+| Reload the configuration | `wm reload-config` | Eisu + R |
 | Pan left or right | `wm pan -1`, `wm pan +1` | Eisu + A or F |
 | Show three columns | `wm columns 3` | Eisu + 3 |
 | Switch workspaces | `wm workspace prev`, `wm workspace next` | Eisu + S or D |

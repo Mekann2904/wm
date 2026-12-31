@@ -56,10 +56,10 @@ func holdLayer(_ test: inout SelfTest) {
         "the hold key answers no request of its own, so pressing it alone switches the input source on release"
     )
     for (keyCode, request, label) in [
-        (12, Ipc.Request(command: "move", args: ["left"]), "Q moves left"),
-        (13, Ipc.Request(command: "move", args: ["up"]), "W moves up"),
-        (14, Ipc.Request(command: "move", args: ["down"]), "E moves down"),
-        (15, Ipc.Request(command: "move", args: ["right"]), "R moves right"),
+        (12, Ipc.Request(command: "close"), "Q closes like Command-Q"),
+        (13, Ipc.Request(command: "input-profile:cmd-w"), "W sends Command-W to the app"),
+        (14, Ipc.Request(command: "input-profile:finder"), "E opens Finder"),
+        (15, Ipc.Request(command: "reload-config"), "R reloads the configuration"),
         (0, Ipc.Request(command: "pan", args: ["-1"]), "A pans left"),
         (3, Ipc.Request(command: "pan", args: ["+1"]), "F pans right"),
         (1, Ipc.Request(command: "workspace", args: ["prev"]), "S switches to the previous workspace (上)"),
@@ -77,9 +77,9 @@ func holdLayer(_ test: inout SelfTest) {
         "eisu: keys outside the chord table pass through to the app"
     )
     test.check(
-        ProfileHold.moveKeys.count == 4 && ProfileHold.panKeys.count == 2
+        spec.singlePressKeys == [12, 13, 14, 15] && ProfileHold.panKeys.count == 2
             && ProfileHold.workspaceKeys.count == 2 && ProfileHold.columnKeys.count == 3
             && ProfileHold.overviewKey == 48,
-        "the maps hold four moves, two pans, two workspaces, three column counts and Tab"
+        "the maps hold four single-press actions, two pans, two workspaces, three column counts and Tab"
     )
 }

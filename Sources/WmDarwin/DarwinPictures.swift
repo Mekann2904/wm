@@ -59,7 +59,9 @@ final class ThumbnailPixels {
             space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout.rawValue
         ) else { return nil }
         context.setBlendMode(.copy)
-        context.interpolationQuality = .high
+        // Transient mismatched frames arrive only briefly while SCStream.updateConfiguration
+        // is in flight; fast bilinear avoids stalling the serial capture queue on Lanczos.
+        context.interpolationQuality = .low
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return self.image
     }
@@ -105,6 +107,12 @@ package final class DarwinPictures: PicturePort {
         fileprivate var pixelHeight: Int
         fileprivate var streamWidth: Int
         fileprivate var streamHeight: Int
+        fileprivate var nativePixelScale: CGFloat = 1
+        fileprivate var lastNativeWidth: Int = 0
+        fileprivate var lastNativeHeight: Int = 0
+        fileprivate var lastAppliedInterval: CMTime = .invalid
+        fileprivate var configUpdateInFlight = false
+        fileprivate var pendingConfig: (width: Int, height: Int, interval: CMTime)?
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
         private let lock = UnfairLock()
         private var latestImage: CGImage?
@@ -382,6 +390,11 @@ package final class DarwinPictures: PicturePort {
     private var pendingFirstImages: Set<WindowId> = []
     private var deferredStreamSync: DispatchWorkItem?
     private var pendingStreamSync: (windows: [PreparedStream], interval: CMTime, generation: UInt64)?
+    /// Coalesced stream frame arrivals waiting for one main-queue flush.
+    private let arrivalLock = UnfairLock()
+    private var pendingArrivals: [WindowId] = []
+    private var pendingArrivalGeneration: UInt64 = 0
+    private var arrivalFlushScheduled = false
     /// The cards of this open whose first image was refused and that no seed or stream frame has
     /// filled since. The kernel hears each once; the capture image trace names it.
     private var refusedImages: Set<WindowId> = []
@@ -474,9 +487,16 @@ package final class DarwinPictures: PicturePort {
     }
 
     /// Enumerating asks replayd for every window on the system and decodes each one; it is only
-    /// worth that when something an enumeration could change has changed since the last one.
+    /// worth that when at least one wanted window has no live stream yet. Resizes of already
+    /// streaming windows are applied directly via `SCStream.updateConfiguration` without asking
+    /// replayd again.
+    private var hasUnstreamedWanted: Bool {
+        wanted.contains { captures[$0]?.stream == nil }
+    }
+
     private var needsEnumeration: Bool {
-        if wanted != enumeratedWanted || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives {
+        guard hasUnstreamedWanted else { return false }
+        if wanted != enumeratedWanted {
             return true
         }
         return !enumerationSatisfied && CFAbsoluteTimeGetCurrent() >= enumerationRetryAt
@@ -591,6 +611,10 @@ package final class DarwinPictures: PicturePort {
             break
         }
         guard isOpen else { return }
+        // Request immediate first snapshots for newly appeared windows while overview is already open.
+        if wanted.contains(where: { !requestedImages.contains($0) }) {
+            requestFirstImages()
+        }
         refresh()
     }
 
@@ -646,6 +670,10 @@ package final class DarwinPictures: PicturePort {
         deferredStreamSync = nil
         pendingFirstImages.removeAll()
         pendingStreamSync = nil
+        arrivalLock.lock()
+        pendingArrivals.removeAll(keepingCapacity: true)
+        arrivalFlushScheduled = false
+        arrivalLock.unlock()
         imageQueue.cancelAllOperations()
         retainCurrentThumbnails()
         stopAllStreams()
@@ -1279,16 +1307,85 @@ package final class DarwinPictures: PicturePort {
 
     private func applyConfiguration(to capture: WindowCapture, interval: CMTime) {
         guard let stream = capture.stream else { return }
+        let width = capture.streamWidth
+        let height = capture.streamHeight
+        if capture.configUpdateInFlight {
+            capture.pendingConfig = (width: width, height: height, interval: interval)
+            return
+        }
+        capture.configUpdateInFlight = true
+        capture.lastAppliedInterval = interval
         let configuration = streamConfiguration(
             interval: interval,
-            pixelWidth: capture.streamWidth,
-            pixelHeight: capture.streamHeight
+            pixelWidth: width,
+            pixelHeight: height
         )
-        stream.updateConfiguration(configuration) { error in
+        stream.updateConfiguration(configuration) { [weak self, weak capture] error in
             if let error {
                 FileHandle.standardError.write(
                     Data("[wm] stream update failed: \(error)\n".utf8)
                 )
+            }
+            DispatchQueue.main.async {
+                guard let capture, capture.stream === stream else { return }
+                capture.configUpdateInFlight = false
+                if let next = capture.pendingConfig {
+                    capture.pendingConfig = nil
+                    if let self, self.isOpen {
+                        self.applyConfiguration(to: capture, interval: next.interval)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Applies size/interval updates to already-streaming windows immediately and retires streams
+    /// for removed windows without waiting for a full `SCShareableContent` enumeration.
+    private func syncExistingStreams(interval: CMTime) {
+        let stale = captures.keys.filter { !wanted.contains($0) }
+        for id in stale {
+            outputs.removeValue(forKey: id)
+            requestedImages.remove(id)
+            refusedImages.remove(id)
+            if let capture = captures.removeValue(forKey: id) { retireStream(in: capture) }
+        }
+        for id in wanted {
+            guard let capture = captures[id], capture.stream != nil else { continue }
+            let nativeW: Int
+            let nativeH: Int
+            if let native = nativeSizes[id], native.width > 0, native.height > 0 {
+                let scale = max(capture.nativePixelScale, 1)
+                nativeW = max(Int((Double(native.width) * scale).rounded()), 1)
+                nativeH = max(Int((Double(native.height) * scale).rounded()), 1)
+                capture.lastNativeWidth = nativeW
+                capture.lastNativeHeight = nativeH
+            } else if capture.lastNativeWidth > 0, capture.lastNativeHeight > 0 {
+                nativeW = capture.lastNativeWidth
+                nativeH = capture.lastNativeHeight
+            } else {
+                continue
+            }
+            let target = Self.outputDimensions(
+                nativeWidth: nativeW,
+                nativeHeight: nativeH,
+                slotWidth: slotSizes[id]?.width,
+                slotHeight: slotSizes[id]?.height
+            )
+            let streamSize = Self.streamDimensions(
+                nativeWidth: nativeW,
+                nativeHeight: nativeH,
+                slotWidth: slotSizes[id]?.width,
+                slotHeight: slotSizes[id]?.height
+            )
+            let resized = capture.resize(
+                storedWidth: target.width,
+                storedHeight: target.height,
+                streamWidth: streamSize.width,
+                streamHeight: streamSize.height
+            )
+            let intervalChanged = capture.lastAppliedInterval != interval
+            if resized || intervalChanged {
+                applyConfiguration(to: capture, interval: interval)
             }
         }
     }
@@ -1298,6 +1395,7 @@ package final class DarwinPictures: PicturePort {
         let filter: SCContentFilter
         let nativeWidth: Int
         let nativeHeight: Int
+        let pixelScale: CGFloat
     }
 
     /// Builds `SCContentFilter` and reads window pixel dimensions in parallel off the main thread
@@ -1314,7 +1412,8 @@ package final class DarwinPictures: PicturePort {
                 windowID: WindowId(scWindow.windowID),
                 filter: filter,
                 nativeWidth: nativeWidth,
-                nativeHeight: nativeHeight
+                nativeHeight: nativeHeight,
+                pixelScale: scale
             )]
         }
         let storage = UnsafeMutablePointer<PreparedStream?>.allocate(capacity: windows.count)
@@ -1333,7 +1432,8 @@ package final class DarwinPictures: PicturePort {
                 windowID: WindowId(scWindow.windowID),
                 filter: filter,
                 nativeWidth: nativeWidth,
-                nativeHeight: nativeHeight
+                nativeHeight: nativeHeight,
+                pixelScale: scale
             )
         }
         var result: [PreparedStream] = []
@@ -1351,19 +1451,26 @@ package final class DarwinPictures: PicturePort {
         #if DEBUG
         guard imageTaker == nil else { return }
         #endif
+        let interval = Self.interval(milliseconds: demand.frameIntervalMs)
+        // Reconfigure already-live streams and retire closed ones immediately without waiting
+        // for a full SCShareableContent round-trip.
+        syncExistingStreams(interval: interval)
         if let allowed = Self.cachedAuthorization, !allowed { return }
         if enumerationInFlight {
             enumerationPending = true
             return
         }
-        guard needsEnumeration else { return }
+        guard needsEnumeration else {
+            enumeratedSlots = slotSizes
+            enumeratedNatives = nativeSizes
+            return
+        }
         enumeratedWanted = wanted
         enumeratedSlots = slotSizes
         enumeratedNatives = nativeSizes
         enumerationInFlight = true
         let wanted = self.wanted
         let generation = openGeneration
-        let interval = Self.interval(milliseconds: demand.frameIntervalMs)
         Task(priority: .utility) { @MainActor [weak self] in
             guard let prepared = await Self.enumerateStreams(for: wanted) else {
                 self?.cancelEnumerationUnauthorized()
@@ -1461,10 +1568,7 @@ package final class DarwinPictures: PicturePort {
                         + "stored=\(capture.storedSize.width)x\(capture.storedSize.height) convert=\(Trace.ms(arrived))"
                 )
             }
-            DispatchQueue.main.async {
-                guard owner.outputs[capture.windowID] === self else { return }
-                owner.frameLanded(capture.windowID, generation: self.generation)
-            }
+            owner.enqueueFrameArrival(capture.windowID, generation: self.generation)
         }
 
         private static let statusKeyString: CFString = SCStreamFrameInfo.status.rawValue as CFString
@@ -1492,6 +1596,39 @@ package final class DarwinPictures: PicturePort {
                 return false
             }
             return Int(statusValue) == SCFrameStatus.complete.rawValue
+        }
+    }
+
+    private func enqueueFrameArrival(_ id: WindowId, generation: UInt64) {
+        arrivalLock.lock()
+        if pendingArrivalGeneration != generation {
+            pendingArrivals.removeAll(keepingCapacity: true)
+            pendingArrivalGeneration = generation
+        }
+        if !pendingArrivals.contains(id) {
+            pendingArrivals.append(id)
+        }
+        let shouldSchedule = !arrivalFlushScheduled
+        if shouldSchedule { arrivalFlushScheduled = true }
+        arrivalLock.unlock()
+        if shouldSchedule {
+            DispatchQueue.main.async { [weak self] in
+                self?.flushFrameArrivals()
+            }
+        }
+    }
+
+    private func flushFrameArrivals() {
+        var ids: [WindowId] = []
+        let generation: UInt64
+        arrivalLock.lock()
+        swap(&ids, &pendingArrivals)
+        generation = pendingArrivalGeneration
+        arrivalFlushScheduled = false
+        arrivalLock.unlock()
+        guard isOpen, openGeneration == generation else { return }
+        for id in ids where outputs[id]?.generation == generation {
+            frameLanded(id, generation: generation)
         }
     }
 
@@ -1525,12 +1662,15 @@ package final class DarwinPictures: PicturePort {
             )
 
             if let capture = captures[id], capture.stream != nil {
+                capture.nativePixelScale = prepared.pixelScale
+                capture.lastNativeWidth = nativeWidth
+                capture.lastNativeHeight = nativeHeight
                 if capture.resize(
                     storedWidth: target.width,
                     storedHeight: target.height,
                     streamWidth: streamSize.width,
                     streamHeight: streamSize.height
-                ) {
+                ) || capture.lastAppliedInterval != interval {
                     applyConfiguration(
                         to: capture,
                         interval: interval
@@ -1563,6 +1703,10 @@ package final class DarwinPictures: PicturePort {
                     streamHeight: streamSize.height
                 )
             }
+            capture.nativePixelScale = prepared.pixelScale
+            capture.lastNativeWidth = nativeWidth
+            capture.lastNativeHeight = nativeHeight
+            capture.lastAppliedInterval = interval
             let box = StreamOutputBox(owner: self, capture: capture, generation: openGeneration)
             let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
             do {

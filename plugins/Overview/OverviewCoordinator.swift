@@ -22,6 +22,8 @@ final class OverviewCoordinator: OverviewPresenting {
     var wallpaperOverride: ((NSScreen) -> CGImage?)?
     private var wallpaperPollWork: DispatchWorkItem?
     var wallpaperPollAttempts = 0
+    private var eventRefreshScheduled = false
+    private var lastRefreshFingerprint: RefreshFingerprint?
     private static let wallpaperPollInterval: TimeInterval = 0.02
     private static let maxWallpaperPollAttempts = 25
     /// The switch an open overlay asked for and waits on, with the end of its wait.
@@ -162,6 +164,8 @@ final class OverviewCoordinator: OverviewPresenting {
         awaitingWallpaper = false
         wallpaperPollAttempts = 0
         cancelWallpaperPoll()
+        eventRefreshScheduled = false
+        lastRefreshFingerprint = nil
         presentationTimeout?.cancel()
         presentationTimeout = nil
         selection = nil
@@ -198,6 +202,92 @@ final class OverviewCoordinator: OverviewPresenting {
         }
         redrawAll()
         lastPlansSignature = plansSignature()
+        lastRefreshFingerprint = currentRefreshFingerprint()
+    }
+
+    /// Coalesced event-driven refresh invoked when the kernel publishes layout/focus/size
+    /// changes while the overview is open, avoiding the polling timer's latency.
+    func scheduleEventRefresh() {
+        guard isOpen, !eventRefreshScheduled else { return }
+        eventRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.eventRefreshScheduled = false
+            self.refresh()
+        }
+    }
+
+    private struct RefreshFingerprint: Equatable {
+        let presented: MonitorId?
+        let maximumScale: Double
+        let layoutGeneration: UInt
+        let workspaceRouting: Int
+        let panelOpen: Bool
+        let panelMaximized: Bool
+        let monitorsCount: Int
+        let stateHash: Int
+    }
+
+    private func currentRefreshFingerprint() -> RefreshFingerprint {
+        let snap = host.windowDecorations.snapshot
+        var hasher = Hasher()
+        let monitors = host.monitors
+        for monitor in monitors {
+            hasher.combine(monitor.id)
+            hasher.combine(monitor.frame.x.bitPattern)
+            hasher.combine(monitor.frame.y.bitPattern)
+            hasher.combine(monitor.frame.width.bitPattern)
+            hasher.combine(monitor.frame.height.bitPattern)
+            hasher.combine(monitor.workArea.x.bitPattern)
+            hasher.combine(monitor.workArea.y.bitPattern)
+            hasher.combine(monitor.workArea.width.bitPattern)
+            hasher.combine(monitor.workArea.height.bitPattern)
+            let tiling = source.tilingArea(for: monitor)
+            hasher.combine(tiling.x.bitPattern)
+            hasher.combine(tiling.y.bitPattern)
+            hasher.combine(tiling.width.bitPattern)
+            hasher.combine(tiling.height.bitPattern)
+            let workspaces = host.workspaces(for: monitor.id)
+            hasher.combine(workspaces.count)
+            for (idx, ws) in workspaces.enumerated() {
+                hasher.combine(ws.id)
+                hasher.combine(ws.state.viewport.bitPattern)
+                hasher.combine(ws.grid.isOn)
+                hasher.combine(ws.state.columns.count)
+                for col in ws.state.columns {
+                    hasher.combine(col.count)
+                    for id in col { hasher.combine(id) }
+                }
+                hasher.combine(ws.floating.count)
+                var floatXOR: UInt64 = 0
+                for (id, box) in ws.floating {
+                    var h = Hasher()
+                    h.combine(id)
+                    h.combine(box.x.bitPattern)
+                    h.combine(box.y.bitPattern)
+                    h.combine(box.width.bitPattern)
+                    h.combine(box.height.bitPattern)
+                    floatXOR ^= UInt64(bitPattern: Int64(h.finalize()))
+                }
+                hasher.combine(floatXOR)
+                if let pin = host.layoutPin(monitor: monitor.id, workspaceIndex: idx) {
+                    hasher.combine(pin.window)
+                    hasher.combine(pin.solitary)
+                } else {
+                    hasher.combine(0 as UInt64)
+                }
+            }
+        }
+        return RefreshFingerprint(
+            presented: openMonitorID,
+            maximumScale: maximumScale,
+            layoutGeneration: snap.layoutGeneration,
+            workspaceRouting: snap.workspaceRouting,
+            panelOpen: snap.panelOpen,
+            panelMaximized: snap.panelMaximized,
+            monitorsCount: monitors.count,
+            stateHash: hasher.finalize()
+        )
     }
 
     public func refresh() {
@@ -207,6 +297,11 @@ final class OverviewCoordinator: OverviewPresenting {
         if awaitingWallpaper {
             checkWallpaperArrival()
         }
+        let fingerprint = currentRefreshFingerprint()
+        if !plans.isEmpty, fingerprint == lastRefreshFingerprint {
+            return
+        }
+        lastRefreshFingerprint = fingerprint
         let selectionMonitor = selection.flatMap { location(of: $0)?.monitor }
         rebuildPlans()
         reanchorSelection(on: selectionMonitor)
@@ -336,6 +431,7 @@ final class OverviewCoordinator: OverviewPresenting {
         rebuildPlans()
         // The panels are shown for these plans and draw them: a refresh finds nothing new.
         lastPlansSignature = plansSignature()
+        lastRefreshFingerprint = currentRefreshFingerprint()
         for (id, panel) in panels {
             guard id == openMonitorID else {
                 panel.orderOut(nil)
@@ -483,6 +579,8 @@ final class OverviewCoordinator: OverviewPresenting {
         awaitingWallpaper = false
         wallpaperPollAttempts = 0
         cancelWallpaperPoll()
+        eventRefreshScheduled = false
+        lastRefreshFingerprint = nil
         presentationTimeout?.cancel()
         presentationTimeout = nil
         let presentedPanels: [OverlayPanel]
@@ -628,6 +726,7 @@ final class OverviewCoordinator: OverviewPresenting {
         panels.removeAll()
         plans.removeAll()
         lastPlansSignature = nil
+        lastRefreshFingerprint = nil
         CATransaction.flush()
     }
 }

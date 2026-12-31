@@ -169,6 +169,7 @@ enum OverviewAppearance {
         private let customComposer: Bool
         private(set) var key: Key?
         private var bitmap: CGImage?
+        var cachedBitmap: CGImage? { bitmap }
         /// True when `bitmap` is an upright zero-copy crop of `key.picture` rather than a
         /// pre-flipped bitmap rendered via `drawBackdrop`.
         private(set) var isZeroCopy = false

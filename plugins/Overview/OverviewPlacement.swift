@@ -6,7 +6,8 @@ import WmCore
 
 
 extension OverviewCoordinator {
-    func updatePlacementPreview(id: WindowId, at point: Point, monitorID: MonitorId) {
+    @discardableResult
+    func updatePlacementPreview(id: WindowId, at point: Point, monitorID: MonitorId) -> Bool {
         let previous = placementPreview
         placementPreview = planPlacementPreview(id: id, at: point, monitorID: monitorID)
         if let placementPreview {
@@ -24,10 +25,14 @@ extension OverviewCoordinator {
                         + "\(Int(placementPreview.previewBox.x))x\(Int(placementPreview.previewBox.y)) "
                         + "\(Int(placementPreview.previewBox.width))x\(Int(placementPreview.previewBox.height))"
                 )
+                return true
             }
+            return false
         } else if previous != nil {
             Trace.log("preview plan cleared id=\(id)")
+            return true
         }
+        return false
     }
 
     func clearPlacementPreview() {
@@ -111,9 +116,13 @@ extension OverviewCoordinator {
     }
 
     func activePreviewID(for monitorID: MonitorId) -> WindowId? {
+        activePreviewID(for: monitorID, pointer: host.pointerLocation())
+    }
+
+    func activePreviewID(for monitorID: MonitorId, pointer: Point?) -> WindowId? {
         let monitorActiveFocused = source.activeWorkspace(on: monitorID)?.state.focused
         guard let monitor = monitor(with: monitorID),
-            let pointer = host.pointerLocation(),
+            let pointer,
             monitor.frame.contains(pointer)
         else {
             return Self.activePreviewDecision(

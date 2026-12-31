@@ -6,10 +6,9 @@ import WmCore
 /// choose, drag and place with the pointer. The feature claims the overview role from the
 /// kernel and answers its asks; without the claim it has no panels and its command fails.
 public final class Feature: WmPlugin, OverviewPresenting {
-    /// The refresh cadence while the overview is open: five frames at the kernel's
-    /// interaction budget, fast enough that a window moved under an open overview is
-    /// redrawn where the pointer sees it.
-    static let refreshInterval: CFTimeInterval = 0.05
+    /// Low-frequency safety fallback cadence while the overview is open; layout, focus, and
+    /// resize updates are pushed immediately via `windowDecorations` observation.
+    static let refreshInterval: CFTimeInterval = 0.2
 
     public static let commands: [PluginCommandSpec] = [
         Feature.make("overview <toggle|on|off>", on: Feature.self) { feature, arguments in
@@ -27,6 +26,9 @@ public final class Feature: WmPlugin, OverviewPresenting {
         let coordinator = OverviewCoordinator(
             source: source, host: context.host, readConfig: { [weak self] in self?.config ?? Config() })
         coordinator.onOpennessChanged = { [weak self] open in self?.setLiveRefresh(open) }
+        context.host.windowDecorations.observe { [weak coordinator] _ in
+            coordinator?.scheduleEventRefresh()
+        }
         self.coordinator = coordinator
     }
 

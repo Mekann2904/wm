@@ -1139,6 +1139,9 @@ package final class Engine {
         publishLayout(monitor: monitor, animated: animated, snap: snap, opening: opening)
         region.layoutPublished(on: monitor)
         raiseReservedRegionAboveSolitaryPin()
+        if overlay?.isOpen == true {
+            refreshCaptureWanted()
+        }
     }
 
     package func forgetWindowRecord(_ id: WindowId) {

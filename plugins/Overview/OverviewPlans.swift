@@ -87,62 +87,21 @@ extension OverviewCoordinator {
             awaitingReveal = panels.values.allSatisfy { $0.alphaValue == 0 }
         }
         if !awaitingReveal {
-            var marked = false
+            var updated = false
             if let presentedID = openMonitorID, let panel = panels[presentedID] {
-                for rect in overviewDirtyRects(for: id, on: presentedID) {
-                    panel.contentView?.setNeedsDisplay(rect)
-                    marked = true
+                if let view = panel.contentView as? OverlayView, view.updateCardImage(for: id) {
+                    updated = true
                 }
             } else {
-                for (monitorID, panel) in panels {
-                    for rect in overviewDirtyRects(for: id, on: monitorID) {
-                        panel.contentView?.setNeedsDisplay(rect)
-                        marked = true
+                for panel in panels.values {
+                    if let view = panel.contentView as? OverlayView, view.updateCardImage(for: id) {
+                        updated = true
                     }
                 }
             }
-            if !marked { redrawAll() }
+            if !updated { redrawAll() }
         }
         revealWhenContentReady(timedOut: false)
-    }
-
-    private func overviewDirtyRects(for id: WindowId, on panelMonitor: MonitorId) -> [CGRect] {
-        guard panelMonitor == openMonitorID
-            || plans[panelMonitor] != nil
-        else { return [] }
-        var rects: [CGRect] = []
-        for (monitorID, monitorPlan) in plans {
-            guard monitorID == panelMonitor || panelMonitor == openMonitorID else { continue }
-            guard
-                let cardIndex = monitorPlan.workspaces.firstIndex(where: {
-                    $0.tiledBoxes[id] != nil || $0.floatingBoxes[id] != nil
-                })
-            else { continue }
-            guard
-                let currentPlan = currentPlan(for: monitorID),
-                currentPlan.workspaceCards.indices.contains(cardIndex)
-            else { continue }
-            var card = currentPlan.workspaceCards[cardIndex]
-            if monitorID != panelMonitor,
-                let slice = sidebarLayout.slices.first(where: { $0.monitor.id == monitorID }) {
-                card = OverviewModel.sidebarRectFromLocal(card, slice: slice)
-            }
-            let workspace = monitorPlan.workspaces[cardIndex]
-            guard let logical = workspace.tiledBoxes[id] ?? workspace.floatingBoxes[id] else { continue }
-            let mapped = OverviewModel.mapContentBox(
-                card,
-                source.tilingArea(for: monitorPlan.monitor).height,
-                workspace.contentWidth,
-                logical
-            )
-            rects.append(CGRect(
-                x: mapped.x - 3,
-                y: mapped.y - 3,
-                width: mapped.width + 6,
-                height: mapped.height + 6
-            ))
-        }
-        return rects
     }
 
     func desktopImage(for screen: NSScreen) -> CGImage? {

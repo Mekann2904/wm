@@ -297,5 +297,6 @@ extension Engine {
         guard pin?.window != id, pin?.solitary != true else { return }
         context.workspace.floating[id] = record.frame
         appliedBoxes[id] = record.frame
+        noteDecoration(.changed)
     }
 }

@@ -366,13 +366,16 @@ public final class WorkspaceStore {
     func graftContext(
         _ context: MonitorContext,
         originIdentity: String,
-        into survivor: MonitorId
+        into survivor: MonitorId,
+        policy: LayoutPolicy
     ) -> [Workspace] {
         guard entryIndex(for: survivor) != nil else { return [] }
         let active = context.workspaces.indices.contains(context.activeIndex)
             ? context.workspaces[context.activeIndex] : nil
         let movable = context.workspaces.filter { !$0.state.columns.isEmpty || !$0.floating.isEmpty }
-        for workspace in movable where workspace.graftedFrom == nil {
+        for workspace in movable {
+            Model.pruneGroups(&workspace.state, policy: policy)
+            guard workspace.graftedFrom == nil else { continue }
             workspace.wasActiveOnOrigin = workspace === active
             workspace.graftedFrom = originIdentity
             workspace.graftedOriginID = workspace.id

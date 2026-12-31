@@ -24,11 +24,6 @@ private var commandLines: String {
     registry.usageLines(bar: hasBar).dropFirst().map { "  \($0)" }.joined(separator: "\n")
 }
 
-private func refuse(_ line: String) -> Never {
-    FileHandle.standardError.write(Data("\(usageLine)\n\(line)\n\ncommands:\n\(commandLines)\n".utf8))
-    exit(2)
-}
-
 let invocation = Invocation.parse(Array(CommandLine.arguments.dropFirst()), defaultConfigPath: configPath)
 guard let invocation = invocation else {
     FileHandle.standardError.write(Data(usageLine.utf8))
@@ -58,10 +53,10 @@ if arguments == ["usage"] {
 guard let request = registry.parse(arguments) else {
     let words = arguments.joined(separator: " ")
     let refusal = registry.refusal(for: arguments) ?? "is an unknown command"
-    refuse(
-        refusal == "is an unknown command" || refusal == "spells no command"
-            ? "unknown command: \(words)" : "\(arguments.first ?? "") \(refusal)"
-    )
+    let line = refusal == "is an unknown command" || refusal == "spells no command"
+        ? "unknown command: \(words)" : "\(arguments.first ?? "") \(refusal)"
+    FileHandle.standardError.write(Data("\(usageLine)\n\(line)\n\ncommands:\n\(commandLines)\n".utf8))
+    exit(2)
 }
 
 do {

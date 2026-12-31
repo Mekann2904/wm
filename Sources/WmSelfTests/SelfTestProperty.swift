@@ -44,15 +44,20 @@ enum ModelRun {
     static func ops(seed: UInt64, count: Int) -> [ModelOp] {
         var rng = SplitMix64(seed: seed)
         var nextID: WindowId = 1
-        var live: [WindowId] = []
+        var issued: [WindowId] = []
         var nextGroup: GroupId = 1
         var result: [ModelOp] = []
         for _ in 0..<count {
             switch rng.int(100) {
             case 0..<30:
-                let id = nextID
-                nextID += 1
-                live.append(id)
+                let id: WindowId
+                if !issued.isEmpty && rng.chance(1, of: 8) {
+                    id = rng.pick(issued)
+                } else {
+                    id = nextID
+                    nextID += 1
+                    issued.append(id)
+                }
                 if rng.chance(2, of: 3) {
                     let insertion = Insertion(
                         column: rng.int(5),
@@ -68,10 +73,10 @@ enum ModelRun {
                     result.append(.insert(id, nil))
                 }
             case 30..<45:
-                let id = live.isEmpty ? 99 : rng.pick(live)
+                let id = issued.isEmpty ? 99 : rng.pick(issued)
                 result.append(.remove(id))
             case 45..<65:
-                let id = live.isEmpty ? 98 : rng.pick(live)
+                let id = issued.isEmpty ? 98 : rng.pick(issued)
                 result.append(
                     .move(id, column: rng.int(5), slot: rng.int(4), dropArea: rng.chance(1, of: 2)))
             case 65..<70:
@@ -101,6 +106,7 @@ enum ModelRun {
 
     static func replay(_ ops: [ModelOp]) -> (reason: String?, step: Int) {
         var state = WorkspaceState()
+        var expected = Set<WindowId>()
         var policy = LayoutPolicy(visibleColumns: 2)
         for (index, op) in ops.enumerated() {
             let before = state
@@ -108,9 +114,35 @@ enum ModelRun {
             if !applied, state != before {
                 return ("invariant=planMoveContract", index)
             }
+            switch op {
+            case let .insert(id, _):
+                if !expected.insert(id).inserted && state != before {
+                    return ("invariant=duplicateInsertChangedLayout", index)
+                }
+            case let .move(id, _, _, _) where applied: expected.insert(id)
+            case let .remove(id): expected.remove(id)
+            default: break
+            }
+            let actual = Set(state.columns.joined())
+            if actual != expected {
+                let missing = expected.subtracting(actual).sorted()
+                let unexpected = actual.subtracting(expected).sorted()
+                return ("invariant=windowMembership missing=\(missing) unexpected=\(unexpected)", index)
+            }
             let report = state.audit(policy)
             if let first = report.first {
                 return ("invariant=\(first.description)", index)
+            }
+            let geometry = Model.geometry(
+                state, area, 1 / Double(policy.visibleColumns), columnGap: 4, rowGap: 4)
+            if geometry.boxes.count != expected.count || !geometry.contentWidth.isFinite {
+                return ("invariant=geometryCoverage", index)
+            }
+            for id in expected {
+                guard let box = geometry.boxes[id], box.x.isFinite, box.y.isFinite,
+                      box.width.isFinite, box.width > 0, box.height.isFinite, box.height > 0 else {
+                    return ("invariant=invalidBox window=\(id)", index)
+                }
             }
             if state.columns.contains(where: \.isEmpty) {
                 let column = state.columns.firstIndex(where: \.isEmpty) ?? 0
@@ -127,7 +159,6 @@ enum ModelRun {
         var applied = true
         switch op {
         case let .insert(id, insertion):
-            guard !state.columns.contains(where: { $0.contains(id) }) else { return true }
             Model.insert(&state, id, insertion, policy: policy)
         case let .remove(id):
             Model.remove(&state, id, policy: policy)
@@ -228,7 +259,7 @@ struct PropertyFailure {
             "property \(label): seed=\(seed) step=\(step) op=\(op) \(reason)",
             "minimal: \(minimal.joined(separator: " ")) (\(minimal.count) ops"
                 + (exhausted ? ", shrunk-to-budget" : "") + ")",
-            "replay: WM_PROPERTY_SEED=\(seed) wm --self-test",
+            "replay: WM_PROPERTY_CASES=1 WM_PROPERTY_SEED=\(seed) swift run wm-diagnostics --self-test",
         ]
         if minimal.isEmpty { lines[1] = "minimal: empty" }
         return lines.joined(separator: "\n")
@@ -237,10 +268,6 @@ struct PropertyFailure {
 
 enum PropertyDriver {
     static let seeds: [UInt64] = (1...20).map { 0x9E37_79B9_7F4A_7C15 &* UInt64($0) }
-
-    static func requestedSeed() -> UInt64? {
-        ProcessInfo.processInfo.environment["WM_PROPERTY_SEED"].flatMap(UInt64.init)
-    }
 
     static func shrink<Op>(
         _ ops: [Op],
@@ -278,34 +305,38 @@ enum PropertyDriver {
         describe: (Op) -> String,
         replay: (UInt64, [Op]) -> (reason: String?, step: Int)
     ) -> [String] {
-        let requested = requestedSeed()
-        let seeds = requested.map { [$0] } ?? seedList ?? Self.seeds
-        var failures: [String] = []
-        for seed in seeds {
+        let env = ProcessInfo.processInfo.environment
+        let defaults = seedList ?? Self.seeds
+        let custom = env["WM_PROPERTY_CASES"] != nil || env["WM_PROPERTY_SEED"] != nil
+        guard let start = UInt64(env["WM_PROPERTY_SEED"] ?? "0"),
+              let cases = Int(env["WM_PROPERTY_CASES"] ?? "1"), cases > 0 else {
+            return ["WM_PROPERTY_SEED must be UInt64 and WM_PROPERTY_CASES must be a positive integer"]
+        }
+        let total = custom ? cases : defaults.count
+        for index in 0..<total {
+            let seed = custom ? start &+ UInt64(index) : defaults[index]
+            if custom {
+                FileHandle.standardError.write(Data("property \(label): seed=\(seed) (\(index + 1)/\(total))\n".utf8))
+            }
             let ops = generate(seed, count)
             let outcome = replay(seed, ops)
-            if let reason = outcome.reason {
-                let shrunk = shrink(ops, budget: 4 * ops.count) { candidate in
-                    replay(seed, candidate).reason
-                }
-                let step = replay(seed, shrunk.ops).step
-                let failure = PropertyFailure(
-                    label: label, seed: seed, step: step,
-                    op: step >= 0 && shrunk.ops.indices.contains(step)
-                        ? describe(shrunk.ops[step]) : "<shrink>",
-                    reason: shrunk.reason ?? reason,
-                    minimal: shrunk.ops.map(describe),
-                    exhausted: shrunk.exhausted)
-                failures.append(failure.text)
-            } else if requested != nil {
-                let shrunk = shrink(ops, budget: 4 * ops.count) { candidate in
-                    replay(seed, candidate).reason
-                }
-                print("property \(label): seed=\(seed) clean \(shrunk.ops.count) ops")
-                print("ops: " + shrunk.ops.map(describe).joined(separator: " "))
+            guard let original = outcome.reason else { continue }
+            let shrunk = shrink(ops, budget: 4 * ops.count) { candidate in
+                guard let reason = replay(seed, candidate).reason,
+                      reason.split(separator: " ").first == original.split(separator: " ").first else { return nil }
+                return reason
             }
+            let step = replay(seed, shrunk.ops).step
+            let failure = PropertyFailure(
+                label: label, seed: seed, step: step,
+                op: shrunk.ops.indices.contains(step) ? describe(shrunk.ops[step]) : "<initial>",
+                reason: shrunk.reason ?? original,
+                minimal: shrunk.ops.map(describe),
+                exhausted: shrunk.exhausted)
+            return [failure.text]
         }
-        return failures
+        if custom { print("property \(label): passed \(total) sequences of \(count) operations starting at \(start)") }
+        return []
     }
 }
 

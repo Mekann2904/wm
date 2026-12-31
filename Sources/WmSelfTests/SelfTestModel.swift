@@ -600,6 +600,33 @@ extension SelfTest {
     }
 
     mutating func reconcileAndGeometry() {
+        var damaged = WorkspaceState(columns: [[1, 2, 1], [1], [3, 2]])
+        damaged.displayedPage = DisplayedPage(anchorWindow: 1, columnCount: 2)
+        let repaired = Model.reconcile(&damaged, [1, 2, 3, 1])
+        check(damaged.displayedPage?.anchorWindow == 1, "removing a duplicate keeps the live page anchor")
+        check(repaired.isEmpty && damaged.columns == [[1, 2], [3]],
+              "reconcile retains the first slot of each live window without reporting additions")
+
+        var failures = 0
+        for layout in 0..<27 {
+            var columns: [[WindowId]] = []
+            for (id, divisor) in [(1, 1), (2, 3), (3, 9)] {
+                columns += Array(repeating: [WindowId(id)], count: layout / divisor % 3)
+            }
+            for mask in 0..<8 {
+                let wanted = (1...3).filter { mask & (1 << ($0 - 1)) != 0 }.map { WindowId($0) }
+                var sample = WorkspaceState(columns: columns)
+                let additions = Model.reconcile(&sample, wanted + wanted)
+                let result = sample.columns.flatMap { $0 }
+                let snapshot = sample
+                let repeated = Model.reconcile(&sample, wanted)
+                if result.sorted() != wanted || additions != wanted.filter({ !columns.joined().contains($0) })
+                    || !repeated.isEmpty || sample != snapshot {
+                    failures += 1
+                }
+            }
+        }
+        check(failures == 0, "reconcile membership, additions and idempotence: \(failures)/216 failures")
         var state = WorkspaceState(columns: [[1, 2], [3]], viewport: 0)
         let added = Model.reconcile(&state, [2, 3, 4])
         check(added == [4], "reconcile returns added ids")

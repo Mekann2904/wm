@@ -10,7 +10,20 @@ package final class ScriptedWriter: WindowWriter {
     private let lock = NSLock()
     private var storedWrite: (WriteAttribute, WindowRecord, Box) -> Bool = { _, _, _ in false }
     private var storedFrames: (Set<WindowId>) -> [WindowId: Box] = { _ in [:] }
-    private var storedCallTimeouts: [(WindowId, Double)] = []
+    private var storedCallTimeouts: [(WindowId, Double)]? = []
+    private var timeoutCount = 0
+
+    package func countTimeoutsOnly() {
+        lock.lock()
+        storedCallTimeouts = nil
+        lock.unlock()
+    }
+
+    package var callTimeoutCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return timeoutCount
+    }
     private var storedFocus: ((WindowRecord, Bool) -> Void)?
     private var storedFocuses: [(window: WindowId, raise: Bool)] = []
     private var storedRaises: [(window: WindowId, pid: pid_t, byRecord: Bool)] = []
@@ -52,7 +65,7 @@ package final class ScriptedWriter: WindowWriter {
         get {
             lock.lock()
             defer { lock.unlock() }
-            return storedCallTimeouts
+            return storedCallTimeouts ?? []
         }
     }
 
@@ -141,7 +154,8 @@ package final class ScriptedWriter: WindowWriter {
 
     package func setCallTimeout(_ record: WindowRecord, seconds: Double) {
         lock.lock()
-        storedCallTimeouts.append((record.windowID, seconds))
+        timeoutCount += 1
+        storedCallTimeouts?.append((record.windowID, seconds))
         lock.unlock()
     }
 

@@ -20,6 +20,8 @@ enum Diagnostics {
             let failures = SelfTest.run(pluginSuites: InstalledPluginSuites.selfTestSuites)
             exit(failures == 0 ? 0 : 1)
         }
+        if arguments == ["--bench-layout"] { exit(LayoutBench.run()) }
+        if arguments.first == "--bench-dual" { exit(LayoutBench.dual(arguments)) }
         if arguments.contains("--bench") {
             // BENCH_ROUNDS repeats the whole bench in one process so `sample` can profile it.
             let rounds = Int(ProcessInfo.processInfo.environment["BENCH_ROUNDS"] ?? "") ?? 1
@@ -75,7 +77,7 @@ enum Diagnostics {
         for bench in InstalledPluginSuites.benches where arguments.contains(bench.argument) {
             exit(bench.run(arguments))
         }
-        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-persist [--iterations N] [--archived N]: the quiet tick's persistence pass | --bench-mouse-move [--iterations N]: the calls of one pointer event | --bench-micro [--iterations N]: isolated costs | --bench-window-query [--iterations N]: the window server's per-window frame read and on-screen listing | --bench-location [--windows N] [--workspaces N]: the store's location scans | --bench-forget [--elements N] [--applications N]: forgetting one window | --bench-timeout [--iterations N]: the messaging timeout a drain sets around a frame write | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds: a screen-saver panel covers the primary display for the hold] | --bench-capture WINDOWS HOLD [--native WxH] [--slot WxH] [--active-ms N] [--idle-ms N] [--static]: the capture path over floating panels | --bench-ring-layers [hold seconds: the ring drawn and layered, side by side] | --bench-ring-layers-bitmap PREFIX | --bench-ring-edge: the controller's ring at a screen's edges and under a covering window]]\n".utf8))
+        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-layout | --bench-dual [--scale 1..32] [--display qhd|uhd|uhdHidpi[+...]] | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-persist [--iterations N] [--archived N]: the quiet tick's persistence pass | --bench-mouse-move [--iterations N]: the calls of one pointer event | --bench-micro [--iterations N]: isolated costs | --bench-window-query [--iterations N]: the window server's per-window frame read and on-screen listing | --bench-location [--windows N] [--workspaces N]: the store's location scans | --bench-forget [--elements N] [--applications N]: forgetting one window | --bench-timeout [--iterations N]: the messaging timeout a drain sets around a frame write | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds: a screen-saver panel covers the primary display for the hold] | --bench-capture WINDOWS HOLD [--native WxH] [--slot WxH] [--active-ms N] [--idle-ms N] [--static]: the capture path over floating panels | --bench-ring-layers [hold seconds: the ring drawn and layered, side by side] | --bench-ring-layers-bitmap PREFIX | --bench-ring-edge: the controller's ring at a screen's edges and under a covering window]]\n".utf8))
         exit(2)
     }
 }

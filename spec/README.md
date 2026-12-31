@@ -20,7 +20,14 @@ a display reclaims the workspaces tagged with its identity.
   `WorkspaceStore.graftContext` does. Every workspace has an online host
   and returns home when its display reconnects.
 
-The model checks display ownership. The Swift tests in
+- `graft-page-bug.cfg` violates `PageFits` on transfer to a narrower
+  display. Display IDs double as column limits (1–3). A page width of
+  zero means no selected page. Any workspace can select a valid page
+  before disconnect or reconnect. The model omits slot geometry.
+  `SelfTestPropertyEngine.engineProperty` replays creation, selecting
+  three columns, and disconnecting the source display.
+
+The Swift tests in
 `SelfTestRestart.swift` also check workspace numbers, Space tags and focus.
 
 ## FocusCompletion.tla
@@ -221,6 +228,59 @@ Mutation checks (the invariants have teeth):
 
 - mut1 (drain applies superseded older targets) violates `Live`.
 - mut2 (settle without the motion gate) violates `NoSettleUnderMotion`.
+
+## ScanLifetime.tla
+
+`WindowCatalog.refreshAsync` takes a snapshot, then applies the latest
+reply on the main queue. `Begin` replaces any older pending scan. For two
+IDs, TLC explores all starting memberships, observations and interleavings
+of register, forget and delivery. The independent `retired` set records
+which IDs must stay absent. Delivery must also admit unrelated discoveries.
+This model excludes rule filtering, missing-window eviction, frame contents
+and queue progress. It assumes serialized catalog mutations.
+
+The bug trace is Begin → Register → Forget → Deliver. The window is absent
+both before and after the two notifications, so comparing snapshots misses
+the change. `SelfTestNotifications.scanReplyRespectsWindowLifetimes` replays
+this trace with a second discovery and verifies that a new scan can admit
+the ID again. The test uses the real scan queue and a scripted platform.
+
+Run `bash tests/verify-safety.sh` on macOS with Swift and Nix. Use
+`--deep` to run the sanitizer and strict concurrency builds as well.
+The normal build checks process footprint without instrumentation. ASan
+uses a 1 MiB quarantine because its default retained allocations exceed
+the footprint test's 2 MB limit. This reduces detection of delayed
+use-after-free. Set `ASAN_OPTIONS` to override the default.
+
+## Randomized Swift checks
+
+Run `bash tests/verify-safety.sh --random` for 1,000 consecutive seeds
+starting at a random UInt64. The runner prints the start and case count.
+Each seed generates 150 model operations and 60 engine operations.
+The model checks membership, duplicate inserts and geometry after each
+operation. The engine audits each transition, including disconnects and
+reconnections on scripted displays.
+
+Set `WM_PROPERTY_CASES` and `WM_PROPERTY_SEED` to repeat a batch. To replay
+one seed, use `WM_PROPERTY_CASES=1 WM_PROPERTY_SEED=42 bash tests/verify-safety.sh --random`.
+The last seed printed before a crash identifies the running sequence.
+Only returned invariant failures can be shrunk. A seed reproduces the same
+input sequence with the same generator version, not OS scheduling.
+
+## Reconcile.tla
+
+`Model.reconcile` takes a complete list of wanted IDs, not a partial OS scan.
+For IDs 1–3, `copies[i]` counts slots containing ID i across all columns.
+The 27 input layouts by count and eight wanted sets give 216 initial states.
+After one call each wanted ID must occur once, all others zero times.
+Repeating the call must preserve these counts. The bug configuration keeps
+existing duplicates: two copies of ID 3 survive when only ID 3 is wanted.
+
+Run `swift test` for the same input domain in
+`SelfTestModel.reconcileAndGeometry`. Swift also checks duplicate input IDs,
+added IDs, repeat calls on the entire workspace, and a mixed stack with
+three copies. The model abstracts away slot order, groups, page anchors,
+and OS events. These are separate checks, not a proof of Swift refinement.
 
 ## WorkspaceStore.tla
 

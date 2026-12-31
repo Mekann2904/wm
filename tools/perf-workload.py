@@ -485,6 +485,10 @@ def daemon_pid(cli):
     executable = json.loads(done.stdout).get("executablePath", "")
     if os.path.realpath(executable) != os.path.realpath(cli):
         raise SystemExit("the daemon runs %s, not %s; pass the daemon's own executable as --cli" % (executable, cli))
+    return pid_for_executable(executable)
+
+
+def pid_for_executable(executable):
     listed = subprocess.run(["ps", "-axo", "pid=,command="], stdout=subprocess.PIPE, text=True).stdout
     pids = []
     for line in listed.splitlines():

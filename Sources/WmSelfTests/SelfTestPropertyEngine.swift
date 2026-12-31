@@ -28,6 +28,7 @@ enum EngineOp: Equatable, CustomStringConvertible {
     case setColumns(monitor: MonitorId, count: Int)
     case scanTick(ListingShape)
     case displayDetach(MonitorId)
+    case displayAttach(Int)
     case minimize(WindowId, Bool)
 
     var description: String {
@@ -45,6 +46,7 @@ enum EngineOp: Equatable, CustomStringConvertible {
         case let .setColumns(monitor, count):
             return "setColumns(\(monitor), \(count))"
         case let .scanTick(shape): return "scanTick(\(shape))"
+        case let .displayAttach(index): return "displayAttach(\(index))"
         case let .displayDetach(monitor): return "displayDetach(\(monitor))"
         case let .minimize(id, on): return "minimize(\(id), \(on))"
         }
@@ -68,9 +70,13 @@ final class FixtureWorld {
     private let lock = NSLock()
     private var current: FixtureState
 
+    static func pidBase(_ seed: UInt64) -> Int {
+        1_500_000 + Int(UInt16(truncatingIfNeeded: seed)) * 4096
+    }
+
     init(seed: UInt64) {
         self.seed = seed
-        basePID = 1_500_000 + Int(seed) * 4096
+        basePID = Self.pidBase(seed)
         current = FixtureState(
             monitors: [Self.display(seed, 0), Self.display(seed, 1)],
             nextID: WindowId(basePID + 100))
@@ -89,7 +95,7 @@ final class FixtureWorld {
     }
 
     static func display(_ seed: UInt64, _ index: Int) -> MonitorInfo {
-        let id = MonitorId(940_000 + UInt32(seed) * 10 + UInt32(index))
+        let id = MonitorId(940_000 + UInt32(UInt16(truncatingIfNeeded: seed)) * 10 + UInt32(index))
         let frame = Box(
             x: Double(index) * 1200, y: 0, width: 1200, height: 800)
         return MonitorInfo(id: id, workArea: frame, frame: frame)
@@ -191,22 +197,23 @@ final class FixtureWorld {
 }
 
 enum EngineRun {
-    static let seeds: [UInt64] = [1, 2, 3, 4, 5, 6]
+    static let seeds: [UInt64] = [1, 2, 3, 4, 5, 6, .max]
 
     static func ops(seed: UInt64, count: Int) -> [EngineOp] {
         var rng = SplitMix64(seed: seed)
-        let base = WindowId(1_500_000 + Int(seed) * 4096 + 100)
+        let base = WindowId(FixtureWorld.pidBase(seed) + 100)
         var live: [WindowId] = [base, base + 1, base + 2]
         var all: [WindowId] = live
-        var monitors = [FixtureWorld.display(seed, 0).id, FixtureWorld.display(seed, 1).id]
-        var next = WindowId(1_500_000 + Int(seed) * 4096 + 200)
+        let displays = [FixtureWorld.display(seed, 0).id, FixtureWorld.display(seed, 1).id]
+        var monitors = displays
+        var next = base + 100
         var workspaces: [MonitorId: Int] = [monitors[0]: 2, monitors[1]: 1]
         var result: [EngineOp] = []
         for _ in 0..<count {
             var choices: [EngineOp] = [
                 .created(next),
                 .scanTick(.full),
-                .setColumns(monitor: monitors.first ?? monitors[0], count: rng.int(4) + 1),
+                .setColumns(monitor: monitors[0], count: rng.int(4) + 1),
             ]
             if !live.isEmpty {
                 let id = rng.pick(live)
@@ -228,6 +235,8 @@ enum EngineRun {
             }
             if monitors.count > 1 {
                 choices.append(.displayDetach(rng.pick(monitors)))
+            } else if let missing = displays.firstIndex(where: { !monitors.contains($0) }) {
+                choices.append(.displayAttach(missing))
             }
             let pool = live.isEmpty ? all : live
             switch rng.int(100) {
@@ -254,6 +263,9 @@ enum EngineRun {
                 if let monitor = monitors.first {
                     workspaces[monitor] = max(workspaces[monitor] ?? 1, workspaceID)
                 }
+            case let .displayAttach(index):
+                monitors.append(displays[index])
+                workspaces[displays[index]] = 1
             case let .displayDetach(monitor):
                 monitors.removeAll { $0 == monitor }
                 workspaces[monitor] = nil
@@ -365,6 +377,11 @@ enum EngineRun {
             world.update { $0.listing = shape }
             engine.fullReconcile()
             world.update { $0.listing = .full }
+        case let .displayAttach(index):
+            let display = FixtureWorld.display(world.seed, index)
+            guard !world.state().monitors.contains(where: { $0.id == display.id }) else { return }
+            world.update { $0.monitors.append(display) }
+            _ = engine.updateDisplayContexts(to: world.state().monitors)
         case let .displayDetach(monitor):
             guard world.state().monitors.count > 1 else { return }
             world.detach(monitor)
@@ -380,6 +397,13 @@ enum EngineRun {
 
 extension SelfTest {
     mutating func engineProperty() {
+        let source = FixtureWorld.display(1, 0).id
+        let graft = EngineRun.replay(seed: 1, [
+            .created(WindowId(FixtureWorld.pidBase(1) + 200)),
+            .setColumns(monitor: source, count: 3),
+            .displayDetach(source),
+        ])
+        check(graft.reason == nil, "detaching a three-column display adapts each page to the survivor: \(graft.reason ?? "")")
         let failures = PropertyDriver.run(
             "engine",
             count: 60,

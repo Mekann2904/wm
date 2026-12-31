@@ -104,7 +104,8 @@ extension Engine {
         let survivorSpace = spaceOfDisplay[survivor.id]
         var followWorkspace: Workspace?
         for entry in retiredContexts {
-            let grafted = store.graftContext(entry.context, originIdentity: entry.identity, into: survivor.id)
+            let grafted = store.graftContext(
+                entry.context, originIdentity: entry.identity, into: survivor.id, policy: modelPolicy(on: survivor.id))
             guard !grafted.isEmpty else { continue }
             let dx = survivor.frame.x - entry.frame.x
             let dy = survivor.frame.y - entry.frame.y

@@ -28,8 +28,49 @@ public final class BenchKernel {
     /// session is the machine's: the frontmost application, the pointer and the spaces are read
     /// where the engine asks, as the daemon's are, so a tick costs what the daemon's costs. The
     /// wallpaper cache decodes through `wallpaperDecode`; `wallpaperDecodes` counts the calls.
-    public init(
+    public convenience init(
         windows: Int, monitors: [MonitorInfo]? = nil,
+        wallpaperDecode: @escaping (URL, CGSize) -> CGImage?
+    ) {
+        self.init(counts: windows >= 30 ? (12, 4, 6, 8) : (3, 0, 1, 1),
+                  monitors: monitors, wallpaperDecode: wallpaperDecode)
+    }
+
+    /// A display shape in points and its backing scale, as the engine sees it. `uhdHidpi` is a 4K
+    /// panel at "looks like 1080p"; the engine lays out its 1920 × 1080 points.
+    public enum BenchDisplay: String, CaseIterable {
+        case qhd, uhd, uhdHidpi
+
+        public var points: (width: Double, height: Double) {
+            switch self {
+            case .qhd: return (2560, 1440)
+            case .uhd: return (3840, 2160)
+            case .uhdHidpi: return (1920, 1080)
+            }
+        }
+
+        public var backingScale: Double { self == .uhdHidpi ? 2 : 1 }
+
+        public var label: String {
+            let (w, h) = points
+            return "\(Int(w))x\(Int(h))@\(Int(backingScale))x"
+        }
+    }
+
+    package convenience init(dualScale scale: Int, displays shapes: [BenchDisplay] = [.qhd, .qhd]) {
+        let displays = shapes.prefix(2).enumerated().map { index, shape in
+            let (w, h) = shape.points
+            let x = index == 0 ? 100_000.0 : 104_000.0
+            let area = Box(x: x, y: 0, width: w, height: h)
+            return MonitorInfo(id: MonitorId(901 + index), workArea: area, frame: area, backingScale: shape.backingScale)
+        }
+        self.init(counts: (12 * scale, 4 * scale, 8 * scale, 12 * scale),
+                  monitors: displays, wallpaperDecode: { _, _ in nil })
+        SelfTest.scriptedWriter(of: engine).countTimeoutsOnly()
+    }
+
+    private init(
+        counts: (Int, Int, Int, Int), monitors: [MonitorInfo]?,
         wallpaperDecode: @escaping (URL, CGSize) -> CGImage?
     ) {
         let counter = DecodeCounter()
@@ -63,15 +104,7 @@ public final class BenchKernel {
             return machine.sessionIsBlind
         }
 
-        let tiledA: Int
-        let floatingA: Int
-        let tiledA2: Int
-        let tiledB: Int
-        if windows >= 30 {
-            (tiledA, floatingA, tiledA2, tiledB) = (12, 4, 6, 8)
-        } else {
-            (tiledA, floatingA, tiledA2, tiledB) = (3, 0, 1, 1)
-        }
+        let (tiledA, floatingA, tiledA2, tiledB) = counts
         _ = engine.store.ensureWorkspace(id: 2, for: a.id)
         let wsA1 = engine.store.activeWorkspace(for: a.id)!
         let wsA2 = engine.store.workspace(id: 2, for: a.id)!

@@ -7,6 +7,10 @@
 let
   spec = ../spec;
   rows = [
+    [ "ScanLifetime" "lifetime-fix" "" ]
+    [ "ScanLifetime" "lifetime-bug" "Error: Invariant FreshDiscovery is violated." ]
+    [ "Reconcile" "reconcile-fix" "" ]
+    [ "Reconcile" "reconcile-bug" "Error: Invariant Membership is violated." ]
     [ "FramePipeline" "frame" "" ]
     [ "FramePipeline" "frame-fs" "" ]
     [ "FocusCompletion" "focus-fix" "" ]
@@ -16,6 +20,7 @@ let
     [ "WindowStrand" "strand-fix" "" ]
     [ "WindowStrand" "strand-bug" "Error: Temporal properties were violated." ]
     [ "GraftOrigin" "graft-fix" "" ]
+    [ "GraftOrigin" "graft-page-bug" "Error: Invariant PageFits is violated." ]
     [ "GraftOrigin" "graft-bug" "Error: Invariant HomeWhenOnline is violated." ]
     [ "WorkspaceStore" "store-fix" "" ]
     [ "WorkspaceStore" "store-bug" "Error: Invariant NoGhost is violated." ]
@@ -56,5 +61,5 @@ pkgs.runCommand "wm-spec-check" { nativeBuildInputs = [ pkgs.tlaplus ]; } ''
   chmod -R u+w spec
   cd spec
   ${builtins.concatStringsSep "\n" (map check rows)}
-  echo "spec: ${toString (builtins.length rows)} configurations of 7 models end as their names say" > "$out"
+  echo "spec: ${toString (builtins.length rows)} configurations of 9 models end as their names say" > "$out"
 ''

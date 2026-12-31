@@ -143,6 +143,7 @@ public struct SelfTest {
         test.configRejectsNonFiniteNumbers()
         test.settingsOwnership()
         test.parkerGeometry()
+        test.parkerBesideAShorterDisplay()
         test.workspaceStoreNavigation()
         test.ipcParsing()
         test.ipcReplyOutlivesReadEOF()

@@ -391,6 +391,7 @@ extension Engine {
             if let frame = lastApplied[id] { lastApplied[id] = translated(frame) }
         }
         for workspace in box?.workspaces.workspaces ?? [] {
+            Model.pruneGroups(&workspace.state, policy: modelPolicy(on: monitor))
             let allowed = workspace.state.columns.flatMap { $0 }.filter { id in
                 !occupied.contains(id) && (catalog.records[id].map { windowBelongsToContext($0, on: monitor) } ?? true)
             }

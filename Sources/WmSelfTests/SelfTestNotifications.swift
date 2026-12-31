@@ -637,6 +637,26 @@ extension SelfTest {
         check(stable.offScreen, "the same scan still applies to a window that did not change owners")
         catalog.refresh()
         check(replacement.offScreen, "the replacement accepts its own scan")
+
+        let transient = Self.isolatedRecord(903_103, on: monitor, space: 1)
+        let other = Self.isolatedRecord(903_104, on: monitor, space: 1)
+        let id = transient.windowID
+        platform.readScan = { known, _ in
+            let listed = known.union([id, other.windowID])
+            return .init(knownAtScanStart: known, seen: listed, frameUpdates: [:],
+                         discovered: [transient, other], observedAt: CFAbsoluteTimeGetCurrent(),
+                         offScreen: [], listed: listed)
+        }
+        catalog.refreshAsync { _ in }
+        WindowScan.scanQueue.sync {}
+        catalog.register(transient)
+        catalog.forget(id)
+        Self.drainMainQueue()
+        check(catalog.records[id] == nil && catalog.windowServerIDs?.contains(id) == false,
+              "a queued discovery cannot resurrect a window registered and forgotten during the scan")
+        check(catalog.records[other.windowID] === other, "unrelated discoveries still apply")
+        catalog.refresh()
+        check(catalog.records[id] === transient, "a fresh scan can discover a reused ID")
     }
 
     mutating func discardedReconcileScanStillFollowsUp() {

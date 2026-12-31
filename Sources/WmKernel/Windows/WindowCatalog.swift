@@ -65,8 +65,11 @@ public final class WindowCatalog {
     private(set) var verdictStreak = 0
     private(set) var lastScanVerdict = PresencePolicy.Verdict(allowsRemoval: true, streak: 0)
 
+    private var changedDuringScan: Set<WindowId>?
+
     public func refresh() {
         _ = beginScan()
+        changedDuringScan = nil
         let ledger = snapshot()
         let scan = WindowScan.scanQueue.sync { platform.scanWindows(known: ledger.known, frames: ledger.frames, floating: ledger.floating) }
         apply(scan)
@@ -74,8 +77,7 @@ public final class WindowCatalog {
 
     public func refreshAsync(completion: @escaping (Bool) -> Void) {
         let generation = beginScan()
-        let version = membershipVersion
-        let original = records
+        changedDuringScan = []
         let ledger = snapshot()
         Trace.log("catalog scan")
         WindowScan.scanQueue.async { [weak self] in
@@ -91,14 +93,21 @@ public final class WindowCatalog {
             DispatchQueue.main.async {
                 guard self.scanIsCurrent(generation) else { completion(false); return }
                 var current = scan
-                if version != self.membershipVersion {
-                    for (id, record) in self.records where original[id] !== record {
+                if let changed = self.changedDuringScan, !changed.isEmpty {
+                    for id in changed {
                         current.knownAtScanStart.remove(id)
                         current.seen.remove(id)
                         current.offScreen.remove(id)
                         current.frameUpdates[id] = nil
+                        current.ownerPIDs[id] = nil
+                        if self.records[id] == nil {
+                            current.listed?.remove(id)
+                        } else {
+                            current.listed?.insert(id)
+                        }
                     }
                 }
+                self.changedDuringScan = nil
                 self.apply(current)
                 completion(true)
             }
@@ -268,12 +277,14 @@ public final class WindowCatalog {
         defer { recordsLock.unlock() }
         guard records[record.windowID] == nil, let record = admitted(record) else { return }
         records[record.windowID] = record
+        changedDuringScan?.insert(record.windowID)
         if record.minimumSize != nil { constrainedCount += 1 }
         membershipVersion &+= 1
     }
 
     public func forget(_ id: WindowId) {
         recordsLock.lock()
+        changedDuringScan?.insert(id)
         ignored[id] = nil
         discoveredIDs.remove(id)
         if let removed = records.removeValue(forKey: id) {

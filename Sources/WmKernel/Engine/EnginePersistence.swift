@@ -564,7 +564,7 @@ extension Engine {
             guard relocated else { continue }
 
             let workspaces = store.graftContext(
-                context.workspaces, originIdentity: origin, into: survivor.id
+                context.workspaces, originIdentity: origin, into: survivor.id, policy: modelPolicy(on: survivor.id)
             )
             guard !workspaces.isEmpty else { continue }
             spaceContexts.removeValue(forKey: key)

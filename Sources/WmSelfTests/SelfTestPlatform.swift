@@ -1187,6 +1187,38 @@ extension SelfTest {
         )
     }
 
+    mutating func parkerBesideAShorterDisplay() {
+        let tall = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 3840, height: 2160),
+                               frame: Box(x: 0, y: 0, width: 3840, height: 2160))
+        let short = MonitorInfo(id: 2, workArea: Box(x: 3840, y: 0, width: 2560, height: 1440),
+                                frame: Box(x: 3840, y: 0, width: 2560, height: 1440))
+        let parker = Parker()
+        let shown = Box(x: 3040, y: 1440, width: 800, height: 700)
+        check(!parker.isParked(shown, monitors: [tall, short]),
+              "a window in the lower part of a taller display beside a shorter one is not parked")
+        let parked = parker.parkedFrame(windowSize: (800, 700), monitor: short,
+                                        corner: ParkCorner.parkingCorner(for: short, monitors: [tall, short]))
+        check(parker.isParked(parked, monitors: [tall, short]),
+              "the shorter display's parked frame stays parked beside a taller one")
+
+        let left = MonitorInfo(id: 3, workArea: Box(x: 0, y: 0, width: 1000, height: 1000),
+                               frame: Box(x: 0, y: 0, width: 1000, height: 1000))
+        let middle = MonitorInfo(id: 4, workArea: Box(x: 1000, y: 0, width: 1000, height: 1000),
+                                 frame: Box(x: 1000, y: 0, width: 1000, height: 1000))
+        let right = MonitorInfo(id: 5, workArea: Box(x: 2000, y: 0, width: 1000, height: 1000),
+                                frame: Box(x: 2000, y: 0, width: 1000, height: 1000))
+        let flush = [left, middle, right]
+        let clamped = Box(x: 601, y: 968, width: 400, height: 300)
+        check(parker.isParked(clamped, monitors: flush),
+              "a frame parked into a flush display of the same height stays parked")
+        let spilledRight = Box(x: 1999, y: 999, width: 400, height: 300)
+        check(parker.isParked(spilledRight, monitors: flush),
+              "a frame parked into a flush display on the right stays parked")
+        let across = Box(x: 1900, y: 960, width: 400, height: 300)
+        check(!parker.isParked(across, monitors: flush),
+              "a window dragged across two displays is not parked")
+    }
+
     mutating func parkerGeometry() {
         let single = [
             MonitorInfo(

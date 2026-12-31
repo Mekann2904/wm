@@ -41,6 +41,65 @@ Some scripts require kitty or a second display. Exit 2 means the script could no
 
 Use a release build of `wm-diagnostics`. Start with `--bench` for the model, `--bench-scan` for window discovery, or `--bench-tick` for the engine loop.
 
+Run `swift run -c release wm-diagnostics --bench-layout` to check tiling and measure column changes without moving real windows.
+The 30-window fixture has 12 active tiles in four stacks. For two, three and four columns, the check expects 6, 9 and 12 visible tiles.
+It excludes parked and floating windows, counts intersecting pairs (touching edges do not count), and reports the largest intersection in square points. Invalid or missing frames, unexpected counts and overlaps fail the run.
+
+After one warmup per mode, five rounds alternate 2 → 3 → 4 columns.
+`burst` runs 150,000 commands without pauses; `60hz` schedules 120 commands over two seconds.
+Latency percentiles cover the synchronous engine command, not AX delivery or drawing.
+CPU (100% = one core) and energy cover the whole round, including pacing.
+`footprint_mib` is the diagnostics process's end footprint, not a peak; `delta_mib` is the change since the round started.
+`avg_mw` uses the change in macOS process energy (`ri_energy_nj`) divided by wall time, not whole-device power. An unavailable or stationary counter reports `NA`.
+Use the same build mode and power settings for comparisons.
+
+### Two simulated 60 Hz displays
+
+Run `swift run -c release wm-diagnostics --bench-dual` to sweep 36, 72, 144 and 288 windows on two `qhd` displays. To compare memory with a fresh process per size, build once and run:
+
+```sh
+swift build -c release --product wm-diagnostics
+for scale in 1 2 4 8 16 32; do
+  .build/release/wm-diagnostics --bench-dual --scale "$scale" || break
+done
+```
+
+Each scale unit adds 12 active-workspace tiles per display, four floats and eight inactive-workspace tiles. Each display shows two to four columns of three tiles. Extra columns are parked, not drawn simultaneously. Before and after each size, the benchmark checks all three widths on both displays for missing, out-of-bounds or overlapping tiles.
+
+`--display` picks the display shapes: `qhd` (2560 × 1440 points at 1×), `uhd` (3840 × 2160 at 1×) or `uhdHidpi` (1920 × 1080 at 2×, a 4K panel that looks like 1080p). Join two names with `+` for a mixed pair, as in `--display uhd+qhd`. The engine lays out points, so at a given window count the three shapes cost the same; pixels composited by WindowServer and the GPU are outside this benchmark and are what `perf-observe.py` measures on the hardware. Mixed shapes are a correctness check: the parked-window test once read the lower part of a taller display as parked when a shorter display stood beside it.
+
+Each 60 Hz tick changes the column count on both displays. Every sixth tick also runs a reconciliation against a scripted catalog. After warmup, five two-second rounds report combined synchronous time per tick, process CPU, footprint and estimated energy. `over_budget` counts computations longer than 16.67 ms. `late` counts completions past the scheduled deadline, including late starts. `timeout_sets` counts writer timeout settings, not failures. The main run loop services callbacks between ticks. The fixture does not measure AX delivery, application drawing, GPU load or actual dropped frames.
+
+### Observe the installed daemon
+
+Find the display ID with `wm status`. Use a new output directory for each run:
+
+```sh
+python3 tools/perf-observe.py --monitor 1 --out /tmp/wm-observation --seconds 10 --repeat 5
+```
+
+The default run does not move windows. It alternates a control phase (no window
+queries) with a WindowServer observer at 30 Hz. Keep the workspace unchanged.
+Each JSON file contains raw timestamps, window IDs, owner PIDs and frame bounds,
+but no titles. The executable path identifies the installed daemon, which may
+differ from the checkout. The daemon CPU and power estimates use process counters.
+WindowServer and application CPU include unrelated activity and are sampled over
+the helper's process lifetime. The memory peak is the largest sample, not a high-water mark.
+
+Only active tiled windows count. The observer clips bounds to the work area,
+ignores one-point parking strips and reports null overlap metrics when fewer
+than two tiles are comparable. Missing windows invalidate the run. The duration
+estimate holds each observation until the next sample. Short overlaps can be missed.
+These are WindowServer rectangles, not presented pixels or display frame rates.
+
+**Optional, moves real windows:** add `--columns 2 --hz 60` on a disposable
+workspace with enough columns to cause a visible change. The tool restores
+the original column count, not focus or viewport. Do not interact during the run.
+Latency starts before CLI launch and ends at the first or last observed geometry
+change, requiring a stable final 200 ms. Null latency means the transition could
+not be verified. Sampling gaps bound the resolution. Test the analysis with
+`python3 tools/test_perf_observe.py`.
+
 `--bench-overview 2` opens the overview twice on the primary display. `--bench-capture 10 2` streams ten test windows for two seconds. Capture tests need Screen Recording access through [launch-trusted.sh](../tools/launch-trusted.sh).
 
 ## Writing a plugin

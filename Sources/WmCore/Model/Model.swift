@@ -388,21 +388,21 @@ public enum Model {
         policy: LayoutPolicy = LayoutPolicy(),
         preserveDegenerate: Bool = false
     ) {
-        while state.columns.contains(where: { $0.contains(id) }) {
-            removeFirstOccurrence(&state, id, policy: policy, preserveDegenerate: preserveDegenerate)
+        while let column = state.columns.firstIndex(where: { $0.contains(id) }),
+            let slot = state.columns[column].firstIndex(of: id)
+        {
+            removeSlot(&state, column, slot, policy: policy, preserveDegenerate: preserveDegenerate)
         }
     }
 
-    private static func removeFirstOccurrence(
+    private static func removeSlot(
         _ state: inout WorkspaceState,
-        _ id: WindowId,
+        _ columnIndex: Int,
+        _ slotIndex: Int,
         policy: LayoutPolicy,
         preserveDegenerate: Bool
     ) {
-        guard let columnIndex = state.columns.firstIndex(where: { $0.contains(id) }),
-            let slotIndex = state.columns[columnIndex].firstIndex(of: id)
-        else { return }
-
+        let id = state.columns[columnIndex][slotIndex]
         let removesColumn = state.columns[columnIndex].count == 1
         var groupIndex = 0
         while groupIndex < state.pageGroups.count {
@@ -425,7 +425,7 @@ public enum Model {
         state.columns[columnIndex].remove(at: slotIndex)
         if state.columns[columnIndex].isEmpty { state.columns.remove(at: columnIndex) }
 
-        if state.displayedPage?.anchorWindow == id {
+        if state.displayedPage?.anchorWindow == id, !state.columns.contains(where: { $0.contains(id) }) {
             if state.columns.isEmpty {
                 state.displayedPage = nil
             } else if let count = state.displayedPage.map({ min($0.columnCount, state.columns.count) }), count > 0 {
@@ -528,14 +528,18 @@ public enum Model {
         var stale: [WindowId] = []
         var known = Set<WindowId>()
         known.reserveCapacity(present.count)
-        for column in state.columns {
-            for id in column {
-                if present.contains(id) {
-                    known.insert(id)
-                } else {
+        var duplicates: [(Int, Int)] = []
+        for (column, windows) in state.columns.enumerated() {
+            for (slot, id) in windows.enumerated() {
+                if !present.contains(id) {
                     stale.append(id)
+                } else if !known.insert(id).inserted {
+                    duplicates.append((column, slot))
                 }
             }
+        }
+        for (column, slot) in duplicates.reversed() {
+            removeSlot(&state, column, slot, policy: policy, preserveDegenerate: false)
         }
         if stale.isEmpty && known.count == present.count {
             return []

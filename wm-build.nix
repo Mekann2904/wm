@@ -110,6 +110,7 @@ let
     # depends alone: a file of a module that imports a module above it fails here as under SwiftPM.
     mkdir -p modules/row modules/public modules/plugins lists
     kit_objects=( )
+    kit_depends=( )
     product_objects=( )
     optional=( )
     in_tree=( )
@@ -142,7 +143,7 @@ let
         *) product_objects+=( "$name.o" ) ;;
       esac
       # The CLI's path is every built row but the kit's: the CLI names no suite helper.
-      case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; *) cli_path+=( -I "$modules" ) ;; esac
+      case " $flags " in *' kit '*) kit_objects+=( "$name.o" ); kit_depends+=( $depends ) ;; *) cli_path+=( -I "$modules" ) ;; esac
       # No cell is built in debug. The gates check compiles each module with a DEBUG block once more with
       # DEBUG defined; the row's order is the file name's, so each meets the debug modules before it.
       if grep -qs '^[[:space:]]*#if DEBUG' ''${src[@]}; then
@@ -511,10 +512,18 @@ PLUGIN
     # The CLI's files are its directory's, as Package.swift has the target: a file added
     # under Sources/CLI is compiled without a second list to keep.
     cli=( $(find Sources/CLI -name '*.swift' | sort) )
-    # An optional row is linked by the plugins that import it, into both binaries, and by none other.
+    # An optional row is linked into wm only when a selected plugin imports it; wm-diagnostics also
+    # links any optional row that a kit module depends on (e.g., WmSelfTests -> WmWidgets), since
+    # Swift 6.4+ can emit out-of-line symbol references rather than inlining every cross-module helper.
     used=( )
+    diag_used=( )
     for name in ''${optional[@]}; do
-      if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
+      if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then
+        used+=( "$name.o" )
+        diag_used+=( "$name.o" )
+      elif [ ''${#kit_depends[@]} -gt 0 ] && printf '%s\n' "''${kit_depends[@]}" | grep -qxF "$name"; then
+        diag_used+=( "$name.o" )
+      fi
     done
     swiftc -O -package-name wm -module-name WmCLI ''${cli_path[@]} -I modules/plugins \
       ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
@@ -526,7 +535,7 @@ PLUGIN
       -o wm
     swiftc -O -package-name wm -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/BenchSync.swift tests/InstalledPluginSuites.swift \
-      ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
+      ''${product_objects[@]} ''${kit_objects[@]} ''${diag_used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \

@@ -86,7 +86,7 @@ extension Engine {
         let workArea = monitor.workArea
         let now = clock()
         let monitors = store.monitors
-        let records = catalog.records
+        let records = catalog.fastRecords
         let pubCtx = makeMonitorPublishContext(for: monitor.id)
         let hasActiveGesture = changes.hasActiveDrags
         let hasSuspended = !suspendedDisplays.isEmpty
@@ -487,8 +487,8 @@ extension Engine {
 
         let removalCheck = removalsAllowed(
             locations: locations, sessionUnavailable: sessionUnavailable, isKnown: isKnown)
+        var gone = Set<WindowId>()
         if removalCheck.allowed {
-            var gone = Set<WindowId>()
             if removalCheck.hasMissing || !catalog.recycledIDs.isEmpty {
                 let hasSuspended = !suspendedDisplays.isEmpty
                 for (id, location) in locations
@@ -515,14 +515,18 @@ extension Engine {
                     gone.insert(id)
                 }
             }
-            if !gone.isEmpty {
-                for id in gone {
-                    forgetWindow(id)
-                    if focusedWindowID == id {
-                        focusedWindowID = nil
-                    }
-                }
+        } else if !sessionUnavailable, listedIDs != nil {
+            // The catalog resets its streak when it confirms a mass disappearance.
+            for id in catalog.removedIDs where !isKnown(id) {
+                guard let location = locations[id], location.index >= 0,
+                    !suspendedDisplays.contains(location.monitor) else { continue }
+                gone.insert(id)
+                touchedMonitors.insert(location.monitor)
             }
+        }
+        for id in gone {
+            forgetWindow(id)
+            if focusedWindowID == id { focusedWindowID = nil }
         }
 
         pruneForeignWindows(locations: locations)
@@ -579,13 +583,37 @@ extension Engine {
     package func observeKnownApps() {
         let count = catalog.records.count
         guard count > 0 else { return }
-        if !observeAppsScratch.isEmpty {
-            for idx in observeAppsScratch.indices {
-                observeAppsScratch.values[idx].removeAll(keepingCapacity: true)
-            }
+        var firstPid: pid_t = 0
+        var singlePid = true
+        observeSinglePidScratch.removeAll(keepingCapacity: true)
+        if observeSinglePidScratch.capacity < count {
+            observeSinglePidScratch.reserveCapacity(count)
         }
         for record in catalog.records.values {
-            observeAppsScratch[record.pid, default: []].append(record.windowID)
+            let pid = record.pid
+            if singlePid {
+                if firstPid == 0 {
+                    firstPid = pid
+                    observeSinglePidScratch.append(record.windowID)
+                } else if pid == firstPid {
+                    observeSinglePidScratch.append(record.windowID)
+                } else {
+                    singlePid = false
+                    if !observeAppsScratch.isEmpty {
+                        for idx in observeAppsScratch.indices {
+                            observeAppsScratch.values[idx].removeAll(keepingCapacity: true)
+                        }
+                    }
+                    observeAppsScratch[firstPid] = observeSinglePidScratch
+                    observeAppsScratch[pid, default: []].append(record.windowID)
+                }
+            } else {
+                observeAppsScratch[pid, default: []].append(record.windowID)
+            }
+        }
+        if singlePid {
+            ports.watch.observeApplication(firstPid, windowIDs: observeSinglePidScratch)
+            return
         }
         var deadPIDs: [pid_t] = []
         for (pid, ids) in observeAppsScratch {

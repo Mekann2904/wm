@@ -4,12 +4,14 @@ import WmCore
 package final class WindowDecorationObserver: WindowDecorationObservation {
     private unowned let engine: Engine
     private let platform: any PlatformPort
+    private var attached: Bool
     private var handler: ((WindowDecorationEvent) -> Void)?
 
-    package init(engine: Engine, platform: any PlatformPort) {
+    package init(engine: Engine, platform: any PlatformPort, attached: Bool = true) {
         self.engine = engine
         self.platform = platform
-        engine.decorationPorts.append(self)
+        self.attached = attached
+        if attached { engine.decorationPorts.append(self) }
     }
 
     package var snapshot: WindowDecorationSnapshot {
@@ -42,11 +44,13 @@ package final class WindowDecorationObserver: WindowDecorationObservation {
     }
 
     package func observe(_ handler: @escaping (WindowDecorationEvent) -> Void) {
+        guard attached else { return }
         self.handler = handler
     }
 
     /// Leaves the engine's ports and forgets its handler; no event reaches the plugin after.
     func detach() {
+        attached = false
         engine.decorationPorts.removeAll { $0 === self }
         handler = nil
     }
@@ -86,7 +90,7 @@ extension Engine {
     /// Asked at the ticker's rate for the hovered and the focused window: the placement is
     /// resolved once here, where the facts used to ask each of their pieces for it anew. (Dec 18)
     package func decorationFacts(for id: WindowId?) -> WindowDecorationFacts {
-        let record = id.flatMap { catalog.records[$0] }
+        let record = id.flatMap { catalog.fastRecords[$0] }
         let location = id.flatMap { assignment(of: $0) }
         // The placement names the display; only a window without one is asked where it shows.
         let monitor = location?.monitor ?? record.flatMap { spaceMonitor(for: $0)?.id }
@@ -100,9 +104,9 @@ extension Engine {
             overlayRetreated: location.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index) }?
                 .workspace.overlayRetreat ?? false,
             cornerRadius: cornerRadius(for: id),
-            layoutBox: id.flatMap { lastLayoutBoxes[$0] },
-            lastAppliedFrame: id.flatMap { lastAppliedFrame($0) },
-            inFlightAppliedFrame: slide ? id.flatMap { lastApplied[$0] } : nil,
+            layoutBox: id.flatMap { layoutBoxes[$0] },
+            lastAppliedFrame: id.flatMap { appliedBoxes[$0] },
+            inFlightAppliedFrame: slide ? id.flatMap { appliedBoxes[$0] } : nil,
             slideInFlight: slide
         )
     }

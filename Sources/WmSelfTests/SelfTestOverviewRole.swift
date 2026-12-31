@@ -217,6 +217,24 @@ extension SelfTest {
 
     /// An outlet that asks the kernel back from inside an ask: the nested ask is dropped, the
     /// engine is whole, and the next ask goes through.
+    /// The end of the claim closes what its outlet left open: no overview stays open with
+    /// nobody left to close it.
+    mutating func overviewClaimEndClosesTheOverview() {
+        let (engine, monitor, _, _) = Self.overviewRoleEngine()
+        let outlet = RecordingOutlet()
+        let handle = PluginHostHandle(engine: engine, owner: "recorder")
+        guard let source = engine.serving("recorder", { handle.claim(overview: outlet) }) else {
+            check(false, "the claim takes the role")
+            return
+        }
+        source.setOverview(open: true, monitorID: monitor.id)
+        check(engine.overviewOpenMonitorID == monitor.id, "fixture: the overview is open")
+        handle.resign()
+        check(engine.overviewOpenMonitorID == nil && engine.overlay == nil
+              && Self.scriptedPictures(of: engine).closes == 1,
+              "the end of the claim closes the overview and its pictures")
+    }
+
     mutating func overviewOutletReEntryRules() {
         let (engine, monitor, first, _) = Self.overviewRoleEngine()
         let outlet = RecordingOutlet()

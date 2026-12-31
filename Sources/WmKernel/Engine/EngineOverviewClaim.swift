@@ -152,6 +152,8 @@ extension Engine {
         overlay = nil
         overviewClaim?.end()
         overviewClaim = nil
+        // Nobody is left to close what the outlet opened.
+        if overviewOpenMonitorID != nil { setOverview(open: false, monitorID: nil) }
     }
 
 }

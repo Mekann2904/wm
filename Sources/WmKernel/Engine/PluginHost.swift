@@ -34,9 +34,10 @@ package final class PluginHostHandle: PluginHost {
     }
 
     /// Ends every registration the plugin made: the extensions it claimed (its live
-    /// transitions revoked first), its chords, taps, hold and layout override with its pins,
-    /// its drop observation, its decoration port and its floating claims. The daemon calls it
-    /// after `stop()`; from then on the host answers false to every registration.
+    /// transitions revoked first), its chords, taps, hold and layout override (detached; the
+    /// pins it keeps stay the plugin's to remember), its drop observation, its decoration port
+    /// and its floating claims. The daemon calls it after `stop()`; from then on the host
+    /// answers false to every registration.
     package func resign() {
         guard !isResigned else { return }
         isResigned = true
@@ -81,7 +82,7 @@ package final class PluginHostHandle: PluginHost {
 
     package var windowDecorations: any WindowDecorationObservation {
         if let decorations { return decorations }
-        let port = WindowDecorationObserver(engine: engine, platform: engine.platform)
+        let port = WindowDecorationObserver(engine: engine, platform: engine.platform, attached: !isResigned)
         decorations = port
         return port
     }
@@ -116,6 +117,10 @@ package final class PluginHostHandle: PluginHost {
 
     package func claim(transitionExtension entry: any TransitionExtension) -> Bool {
         register(false) {
+            guard owned.isEmpty else {
+                refusePluginRegistration("plugin \(owner) cannot claim transitions while it owns windows")
+                return false
+            }
             guard engine.claim(transitionExtension: entry) else { return false }
             transitions = entry
             return true
@@ -148,6 +153,12 @@ package final class PluginHostHandle: PluginHost {
 
     @discardableResult package func add(layoutOverride provider: any LayoutOverride) -> Bool {
         register(false) {
+            guard layoutOverride == nil else {
+                refusePluginRegistration(
+                    "\(type(of: provider)) refused: the plugin already added a layout override"
+                )
+                return false
+            }
             guard engine.add(layoutOverride: provider) else { return false }
             layoutOverride = provider
             return true
@@ -288,6 +299,7 @@ package final class PluginHostHandle: PluginHost {
                 return nil
             }
             if let window = owned[id] { return window }
+            guard engine.claimFloatingWindow(id, owner: owner) else { return nil }
             let window = OwnedWindow(
                 id: id,
                 write: { [engine] window, frame, monitor, force in
@@ -303,7 +315,6 @@ package final class PluginHostHandle: PluginHost {
                     return true
                 })
             owned[id] = window
-            engine.claimFloatingWindow(id, owner: owner)
             return window
         }
     }

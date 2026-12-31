@@ -112,6 +112,44 @@ extension SelfTest {
         engine.focusController.cancelPendingFocus()
     }
 
+    /// A float dropped on a page the panned card does not show lands inside the tiling area.
+    mutating func overviewFloatingDropOntoAHiddenPageStaysInsideTheArea() {
+        var config = Config()
+        config.visibleColumns = 1
+        let monitor = Self.isolatedDisplay(908, x: 0)
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let policy = LayoutPolicy(visibleColumns: 1)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, WindowId(997_631), nil, policy: policy)
+        Model.insert(&workspace.state, WindowId(997_633), nil, policy: policy)
+        let record = Self.isolatedRecord(997_632, on: monitor, space: 7)
+        record.offScreen = false
+        record.tilingMode = .userFloating
+        record.frame = Box(x: 500, y: 100, width: 300, height: 200)
+        engine.catalog.register(record)
+        let id = record.windowID
+        let area = engine.tilingArea(for: monitor)
+        workspace.floating[id] = record.frame
+        workspace.state.viewport = area.width
+        let contentWidth = engine.overviewWorkspaces(monitorID: monitor.id)!.workspaces[0].contentWidth
+        let content = engine.floatingDropContentBox(
+            for: record, monitor: monitor, contentPoint: Point(x: 100, y: 100), contentWidth: contentWidth)
+        check(content.x >= 0 && content.x < area.width, "fixture: the drop points at the first page")
+        check(
+            engine.overviewDrop(
+                id: id, into: Self.workspaceAddress(engine, monitor.id, 0), contentPoint: Point(x: 100, y: 100)),
+            "the floating drop is accepted"
+        )
+        let saved = workspace.floating[id] ?? Box()
+        check(
+            saved.x >= area.x && saved.x + saved.width <= area.x + area.width && engine.lastApplied[id] == saved,
+            "the landed float lies inside the tiling area (got \(saved), area \(area))"
+        )
+    }
+
     mutating func overviewFloatingDropFollowsThePannedPage() {
         var config = Config()
         config.visibleColumns = 1
@@ -1128,6 +1166,32 @@ extension SelfTest {
         )
     }
 
+    /// A drag on an outer edge changes no split. It must not leave behind a page group the user
+    /// never made, which would turn the fused layout paths off for that workspace.
+    mutating func aResizeOnAnOuterEdgeLeavesNoPageGroup() {
+        let monitor = Self.isolatedDisplay(949, x: 115_000)
+        var config = Config()
+        config.visibleColumns = 2
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        let policy = LayoutPolicy(visibleColumns: 2)
+        Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
+        Model.insert(&workspace.state, WindowId(2), nil, policy: policy)
+        for id in [WindowId(1), WindowId(2)] {
+            engine.catalog.register(WindowRecord(
+                windowID: id, pid: 111, ownerName: "kitty", title: "", classification: .tiled, frame: Box()
+            ))
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        let first = engine.lastApplied[WindowId(1)]!
+        engine.catalog.records[WindowId(1)]!.frame = Box(x: first.x, y: first.y + 40, width: first.width, height: first.height)
+        engine.applyUserResize(id: WindowId(1), live: false)
+        check(engine.lastApplied[WindowId(1)] == first && workspace.state.pageGroups.isEmpty
+              && workspace.state.nextGroupId == 1,
+              "a release on the top edge restores the row and leaves no page group")
+    }
+
     mutating func aWindowOpenedDuringAResizeKeepsTheColumnItJoined() {
         let monitor = MonitorInfo(
             id: 1,
@@ -1714,11 +1778,125 @@ extension SelfTest {
         owned(recreatedHold)
         noAnswer(fresh, "a recreated record")
 
+        let restoredHold = Hold()
+        ask(closed, restoredHold, "a window un-minimized before the answer")
+        engine.minimizedNotices[closed.windowID, default: 0] += 1
+        owned(restoredHold)
+        noAnswer(closed, "a window un-minimized before the answer")
+        closed.writeFailures = 0
+
         let closedHold = Hold()
         ask(closed, closedHold, "a context that closes")
         engine.closeContextWork(on: monitor.id, windowIDs: [])
         owned(closedHold)
         noAnswer(closed, "a context that closed")
+    }
+
+    /// A plugin claiming a window ends its drag: a cancelled or refused drop brings nothing back.
+    mutating func detachingAClaimedWindowEndsItsDrag() {
+        let monitor = Self.isolatedDisplay(945, x: 114_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let record = Self.isolatedRecord(995_871, on: monitor, space: 0)
+        record.offScreen = false
+        record.tilingMode = .userFloating
+        engine.catalog.register(record)
+        engine.store.activeWorkspace(for: monitor.id)!.floating[record.windowID] =
+            Box(x: monitor.frame.x + 40, y: 120, width: 320, height: 240)
+        engine.relayout(monitor: monitor, animated: false)
+        engine.changes.beginDrag(record.windowID)
+        let host = PluginHostHandle(engine: engine, owner: "claimant")
+        guard let owned = engine.serving("claimant", { host.claimFloatingWindow(record.windowID) }) else {
+            check(false, "the plugin claims the floating window")
+            return
+        }
+        check(owned.detach(), "the claimed window leaves the workspace model")
+        check(engine.floatingAssignment(of: record.windowID) == nil, "the claimed window left the floats")
+        engine.changes.cancelContext(on: monitor.id)
+        check(engine.floatingAssignment(of: record.windowID) == nil && engine.audit().isEmpty,
+              "a cancelled drag brings the claimed window back to no workspace")
+    }
+
+    /// An animated publication writes the floats that need a write when the glide starts, not
+    /// one animation later.
+    mutating func anAnimatedPublicationWritesItsFloatsAtOnce() {
+        let monitor = Self.isolatedDisplay(946, x: 115_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let transitions = ScriptedTransitions()
+        transitions.neverSettles = true
+        engine.transitionExtension = transitions
+        engine.stateWriter = StateWriter { _ in true }
+        let tile = Self.isolatedRecord(995_881, on: monitor, space: 0)
+        tile.offScreen = false
+        let float = Self.isolatedRecord(995_882, on: monitor, space: 0)
+        float.offScreen = false
+        float.tilingMode = .userFloating
+        engine.catalog.register(tile)
+        engine.catalog.register(float)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[tile.windowID]], focused: tile.windowID)
+        workspace.floating[float.windowID] = Box(x: monitor.frame.x + 40, y: 120, width: 320, height: 240)
+        engine.relayout(monitor: monitor, animated: false)
+        Self.scriptedWriter(of: engine).lane(for: tile.pid).sync {}
+        var written: [WindowId] = []
+        SelfTest.scriptedWriter(of: engine).write = { _, record, _ in
+            written.append(record.windowID)
+            return true
+        }
+        engine.lastApplied[float.windowID] = nil
+        engine.relayout(monitor: monitor, animated: true)
+        Self.scriptedWriter(of: engine).lane(for: tile.pid).sync {}
+        check(engine.hasActiveTransition(on: monitor.id) && written.contains(float.windowID),
+              "the animated publication writes the float at once (got \(written))")
+    }
+
+    /// A window off-screen for another reason than minimize (a hidden application, an ordered-out
+    /// window) is asked once per off-screen episode: the flag stays, nothing is rewritten, and the
+    /// scan ladder is not pinned at its fast tick.
+    mutating func aHiddenWindowIsAskedOnceAndLeftAlone() {
+        let monitor = MonitorInfo(
+            id: 913, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 21
+        engine.spaceOfDisplay = [monitor.id: 21]
+        engine.stateWriter = StateWriter { _ in true }
+        let hidden = WindowRecord(
+            windowID: WindowId(61), pid: 994_001, ownerName: "hidden", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 1000, height: 800), createdAt: CFAbsoluteTimeGetCurrent() - 10
+        )
+        hidden.spaceID = 21
+        hidden.offScreen = true
+        engine.catalog.register(hidden)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspaces(for: monitor.id)[1].state =
+            WorkspaceState(columns: [[hidden.windowID]], focused: hidden.windowID)
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        let asks = SelfTestCounter()
+        platform.minimized = { _ in asks.next(); return false }
+        let seen: Set<WindowId> = [hidden.windowID]
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
+                        observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [hidden.windowID], listed: seen)
+        }
+        var writes = 0
+        SelfTest.scriptedWriter(of: engine).write = { _, record, _ in
+            if record.windowID == hidden.windowID { writes += 1 }
+            return true
+        }
+        engine.fullReconcile()
+        Self.pumpRunLoop(until: { engine.offScreenChecked.contains(hidden.windowID) })
+        check(asks.value == 1 && hidden.offScreen && engine.lastApplied[hidden.windowID] == nil && writes == 0,
+              "a window the application says is not minimized keeps its off-screen flag and is not written (asks \(asks.value), writes \(writes))")
+        engine.fullReconcile()
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(asks.value == 1 && hidden.offScreen && writes == 0 && !engine.catalog.lastScanReportedChange,
+              "the next reconcile asks nothing and the scan is quiet (asks \(asks.value), writes \(writes))")
+        engine.tell(.deminiaturized(hidden.windowID))
+        Self.pumpRunLoop(until: { asks.value == 2 })
+        check(asks.value == 2, "an un-minimized window is asked again (asks \(asks.value))")
     }
 
     mutating func writeFailureDemotionRules() {
@@ -1896,6 +2074,41 @@ extension SelfTest {
             !WindowClassification.fastPathTiled(subrole: "", layer: 0),
             "fast-path: unanswered subrole is warm-up, not fast-path fodder"
         )
+    }
+
+    /// Every cross at an edge waits for a fresh gesture, not only the first of a held key.
+    mutating func everyEdgeCrossWaitsForAFreshGesture() {
+        let monitor = MonitorInfo(id: 969, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                  frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        var now = CFAbsoluteTimeGetCurrent()
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { now })
+        engine.stateWriter = StateWriter { _ in true }
+        let id = WindowId(994_031)
+        engine.catalog.register(WindowRecord(
+            windowID: id, pid: 994_001, ownerName: "Fixture", title: "", classification: .tiled,
+            frame: Box(x: 10, y: 10, width: 400, height: 700)
+        ))
+        Model.insert(&engine.store.activeWorkspace(for: monitor.id)!.state, id, nil, policy: LayoutPolicy(visibleColumns: 1))
+        for (wid, workspace) in [(WindowId(994_032), 2), (WindowId(994_033), 3)] {
+            engine.catalog.register(WindowRecord(
+                windowID: wid, pid: 994_001, ownerName: "Fixture", title: "", classification: .tiled,
+                frame: Box(x: 10, y: 10, width: 400, height: 700)
+            ))
+            let other = engine.store.ensureWorkspace(id: workspace, for: monitor.id)!
+            Model.insert(&other.state, wid, nil, policy: LayoutPolicy(visibleColumns: 1))
+        }
+        engine.work(on: monitor.id).pan.lastFlushAt = now
+        now += 0.4
+        check(engine.pan(monitorID: monitor.id, direction: 1) == .applied
+              && engine.store.activeWorkspace(for: monitor.id)?.id == 2, "the first cross follows the gesture gap")
+        now += 0.15
+        check(engine.pan(monitorID: monitor.id, direction: 1) == .unchanged
+              && engine.store.activeWorkspace(for: monitor.id)?.id == 2,
+              "a repeat 150 ms later is the same gesture: no second cross")
+        now += 0.4
+        let third = engine.pan(monitorID: monitor.id, direction: 1)
+        check(third == .applied && engine.store.activeWorkspace(for: monitor.id)?.id == 3,
+              "a fresh gesture crosses again: \(third) active=\(String(describing: engine.store.activeWorkspace(for: monitor.id)?.id)) ids=\(engine.store.workspaces(for: monitor.id).map(\.id)) live=\(engine.hasActiveTransition(on: monitor.id))")
     }
 
     mutating func panCrossWaitsForFreshGesture() {
@@ -3366,6 +3579,68 @@ extension SelfTest {
 
     /// A parked window leaves a one-point strip inside a display without an outer gap. The pointer
     /// over that strip moves no focus, as a click there selects no window.
+    /// A move to a new workspace while a glide is live lands in the new workspace: settling the
+    /// glide's publication must not prune the empty workspace the move is about to fill.
+    /// The same move without following parks the workspace it filled, not the entry that took
+    /// the pruned one's index.
+    mutating func aMoveWithoutFollowDuringAGlideParksTheWorkspaceItFilled() {
+        let monitor = Self.isolatedDisplay(968, x: 968_000)
+        var config = Config()
+        config.visibleColumns = 2
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let transitions = ScriptedTransitions()
+        transitions.neverSettles = true
+        engine.transitionExtension = transitions
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let ids: [WindowId] = [994_021, 994_022]
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[ids[0]]], focused: ids[0])
+        engine.store.ensureWorkspace(id: 3, for: monitor.id)!.state = WorkspaceState(columns: [[ids[1]]], focused: ids[1])
+        engine.focusedWindowID = ids[0]
+        engine.relayout(monitor: monitor, animated: false)
+        engine.relayout(monitor: monitor, animated: true)
+        check(engine.hasActiveTransition(on: monitor.id), "fixture: a glide is live")
+        check(engine.moveNodeToWorkspace(target: .id(2), follow: false) == .applied, "the move applies")
+        let filled = engine.store.workspaces(for: monitor.id)
+        check(filled.map(\.id) == [1, 2, 3] && filled.first { $0.id == 2 }?.state.columns.contains([ids[0]]) == true
+              && engine.parker.isParked(engine.lastApplied[ids[0]] ?? Box(), monitors: engine.store.monitors)
+              && engine.store.workspaces(for: monitor.id).first { $0.id == 3 }?.state.columns == [[ids[1]]],
+              "the new workspace holds the window and is the one parked: \(filled.map(\.id)) \(String(describing: filled.first { $0.id == 2 }?.state.columns)) frame=\(String(describing: engine.lastApplied[ids[0]])) parked=\(engine.parker.isParked(engine.lastApplied[ids[0]] ?? Box(), monitors: engine.store.monitors)) ws3=\(String(describing: engine.store.workspaces(for: monitor.id).first { $0.id == 3 }?.state.columns))")
+    }
+
+    mutating func aMoveToANewWorkspaceDuringAGlideStillLandsThere() {
+        let monitor = Self.isolatedDisplay(967, x: 967_000)
+        var config = Config()
+        config.visibleColumns = 2
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let transitions = ScriptedTransitions()
+        transitions.neverSettles = true
+        engine.transitionExtension = transitions
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let id = WindowId(994_011)
+        let record = Self.isolatedRecord(id, on: monitor, space: 7)
+        record.offScreen = false
+        engine.catalog.register(record)
+        let first = engine.store.activeWorkspace(for: monitor.id)!
+        first.state = WorkspaceState(columns: [[id]], focused: id)
+        engine.focusedWindowID = id
+        engine.relayout(monitor: monitor, animated: false)
+        engine.relayout(monitor: monitor, animated: true)
+        check(engine.hasActiveTransition(on: monitor.id), "fixture: a glide is live")
+        check(engine.moveNodeToWorkspace(target: .next, follow: true) == .applied, "the move applies")
+        let moved = engine.store.workspaces(for: monitor.id).first { $0.id == 2 }
+        let assignment = engine.assignment(of: id)
+        check(moved?.state.columns.contains([id]) == true && engine.store.activeWorkspace(for: monitor.id) === moved
+              && assignment?.index == engine.store.index(ofWorkspace: 2, for: monitor.id),
+              "the window sits in the new workspace, which is shown: \(engine.store.workspaces(for: monitor.id).map(\.id)) active=\(String(describing: engine.store.activeWorkspace(for: monitor.id)?.id)) columns=\(String(describing: moved?.state.columns)) assignment=\(String(describing: assignment))")
+    }
+
     mutating func followMouseIgnoresParkedWindows() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

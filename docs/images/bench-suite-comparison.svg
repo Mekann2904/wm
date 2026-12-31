@@ -56,36 +56,36 @@
   <rect x="24" y="92.0" width="1072" height="48" rx="8" fill="#162137" opacity="0.65"/>
   <text x="38" y="118.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Dual 60 Hz · 288 win (p50)</text>
   <rect x="276.0" y="100.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="118.0" width="136.4" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="119.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">1,049 → 298 µs</text>
+  <rect x="276.0" y="118.0" width="95.6" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="119.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">1,049 → 209 µs</text>
   <rect x="1008.0" y="103.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="119.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">3.52×</text>
+  <text x="1046.0" y="119.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">5.02×</text>
   <text x="38" y="170.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Dual 60 Hz · 288 win (p95)</text>
   <rect x="276.0" y="152.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="170.0" width="143.3" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="171.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">3,169 → 946 µs</text>
+  <rect x="276.0" y="170.0" width="107.8" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="171.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">3,169 → 712 µs</text>
   <rect x="1008.0" y="155.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="171.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">3.35×</text>
+  <text x="1046.0" y="171.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">4.45×</text>
   <rect x="24" y="196.0" width="1072" height="48" rx="8" fill="#162137" opacity="0.65"/>
   <text x="38" y="222.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Dual 60 Hz · 288 win (CPU)</text>
   <rect x="276.0" y="204.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="222.0" width="74.5" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="223.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">34.4 → 5.34 %</text>
+  <rect x="276.0" y="222.0" width="50.2" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="223.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">34.4 → 3.60 %</text>
   <rect x="1008.0" y="207.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="223.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">6.44×</text>
+  <text x="1046.0" y="223.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">9.56×</text>
   <text x="38" y="274.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Dual 60 Hz · 288 win (Power)</text>
   <rect x="276.0" y="256.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="274.0" width="63.5" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="275.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">33.3 → 4.41 mW</text>
+  <rect x="276.0" y="274.0" width="45.7" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="275.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">33.3 → 3.17 mW</text>
   <rect x="1008.0" y="259.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="275.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">7.56×</text>
+  <text x="1046.0" y="275.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">10.51×</text>
   <rect x="24" y="300.0" width="1072" height="48" rx="8" fill="#162137" opacity="0.65"/>
   <text x="38" y="326.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Layout 60 Hz · 30 win (p50)</text>
   <rect x="276.0" y="308.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="326.0" width="243.2" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="327.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">39.7 → 20.1 µs</text>
+  <rect x="276.0" y="326.0" width="199.4" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="327.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">39.7 → 16.5 µs</text>
   <rect x="1008.0" y="311.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="327.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">1.97×</text>
+  <text x="1046.0" y="327.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">2.41×</text>
   <text x="38" y="378.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Layout 60 Hz · 30 win (Power)</text>
   <rect x="276.0" y="360.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
   <rect x="276.0" y="378.0" width="250.4" height="14" rx="4" fill="url(#barAfterH)"/>
@@ -95,14 +95,14 @@
   <rect x="24" y="404.0" width="1072" height="48" rx="8" fill="#162137" opacity="0.65"/>
   <text x="38" y="430.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Layout Burst · 150k cmd (wall)</text>
   <rect x="276.0" y="412.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="430.0" width="164.2" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="431.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">470 → 161 ms</text>
+  <rect x="276.0" y="430.0" width="110.9" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="431.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">470 → 109 ms</text>
   <rect x="1008.0" y="415.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="431.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">2.92×</text>
+  <text x="1046.0" y="431.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">4.33×</text>
   <text x="38" y="482.0" fill="#e2e8f0" font-size="13.5" font-weight="600">Reconcile · dirty_full (30 win)</text>
   <rect x="276.0" y="464.0" width="480.0" height="14" rx="4" fill="url(#barBeforeH)" opacity="0.88"/>
-  <rect x="276.0" y="482.0" width="308.3" height="14" rx="4" fill="url(#barAfterH)"/>
-  <text x="774.0" y="483.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">23.2 → 14.9 µs</text>
+  <rect x="276.0" y="482.0" width="223.4" height="14" rx="4" fill="url(#barAfterH)"/>
+  <text x="774.0" y="483.0" fill="#cbd5e1" font-size="12.5" font-family="Menlo, SF Mono, monospace">23.2 → 10.8 µs</text>
   <rect x="1008.0" y="467.0" width="76" height="24" rx="12" fill="#0d2f32" stroke="#2dd4bf" stroke-width="1.2"/>
-  <text x="1046.0" y="483.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">1.56×</text>
+  <text x="1046.0" y="483.0" fill="#5eead4" font-size="12.5" font-weight="700" text-anchor="middle">2.15×</text>
 </svg>

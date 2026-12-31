@@ -125,9 +125,11 @@ extension Engine: KernelInbox {
         case .minimized(let id):
             minimizedNotices[id, default: 0] &+= 1
             minimizedConfirmed.insert(id)
+            offScreenChecked.remove(id)
             fullReconcileAsync()
         case .deminiaturized(let id):
             minimizedConfirmed.remove(id)
+            offScreenChecked.remove(id)
             minimizedNotices[id, default: 0] &+= 1
             fullReconcileAsync()
         case .appHidden, .appShown:

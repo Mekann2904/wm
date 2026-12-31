@@ -325,6 +325,37 @@ extension SelfTest {
     }
 
     /// A focus report on a window of a solitary-pinned workspace selects it into the pin.
+    /// An external selection of a tiled window beside a solitary pin on another workspace moves
+    /// the pin to it and gives it the keyboard: the old pin target is parked, not focused.
+    mutating func externalSelectionIntoAForeignSolitaryPinFocusesTheSelection() {
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.visibleColumns = 2
+        let fixture = SolitaryFixture(
+            config: config, monitor: monitor, workspaceCount: 2, windows: [1, 2, 3], columns: [[1], [2, 3]]
+        )
+        let engine = fixture.engine
+        let workspaces = fixture.workspaces
+        let zen = fixture.solitary(workspaces[1], window: 2)
+        check(engine.store.activeWorkspaceIndex(for: monitor.id) == 0 && zen.pin?.window == 2,
+              "fixture: the second workspace is zen on window 2")
+        engine.focusArbiter.noteUserInteraction(selection: .window(3))
+        engine.acknowledgeFocusReport(WindowId(3), acknowledgeWorkspace: true, reveal: false)
+        check(
+            engine.store.activeWorkspaceIndex(for: monitor.id) == 1 && zen.pin?.window == 3
+                && zen.selections == [3],
+            "the selection moves the pin to the selected window and switches to its workspace"
+        )
+        check(
+            engine.focusedWindowID == 3 && workspaces[1].state.focused == 3
+                && engine.focusReportIsVisible(WindowId(3)),
+            "the selected window holds the keyboard focus, not the parked pin target (got \(String(describing: engine.focusedWindowID)))"
+        )
+    }
+
     mutating func externalSelectionIntoSolitaryPinRules() {
         let monitor = MonitorInfo(
             id: 1,

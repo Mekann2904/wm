@@ -461,6 +461,49 @@ extension SelfTest {
         )
     }
 
+    /// A window whose class floats is not made a column by the grid's return, whatever reason the
+    /// file stamped on it; it stays a float by its own reason.
+    mutating func theGridReturnLeavesAClassFloatFloating() {
+        let fixture = gridFixture(965, x: 965_000, windows: [965_001])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        check(engine.setGrid(.off, monitorID: monitor.id) == .applied, "fixture: the grid is off")
+        let float = WindowRecord(
+            windowID: 965_002, pid: 993_002, ownerName: "panel", title: "", classification: .floatingTracked,
+            frame: Box(x: monitor.frame.x + 40, y: 120, width: 320, height: 240)
+        )
+        float.tilingMode = .gridOffFloating
+        float.spaceID = 0
+        engine.catalog.register(float)
+        workspace.floating[float.windowID] = Box(x: monitor.frame.x + 40, y: 120, width: 320, height: 240)
+        check(engine.setGrid(.on, monitorID: monitor.id) == .applied, "the grid comes back")
+        check(workspace.state.columns == [[965_001]] && workspace.floating[float.windowID] != nil
+              && float.tilingMode == TilingMode.userFloating && !float.isTiled,
+              "the class float stays a float, by its own reason")
+        check(engine.audit().isEmpty, "the layout audits clean")
+    }
+
+    /// Newcomers are ordered by where they sit: frames half a point apart still sort by x.
+    mutating func theGridReturnOrdersHalfPointFramesByTheirPlace() {
+        let fixture = gridFixture(966, x: 966_000, windows: [966_009])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        check(engine.setGrid(.off, monitorID: monitor.id) == .applied, "fixture: the grid is off")
+        let ids: [WindowId] = [966_003, 966_002, 966_001]
+        for (offset, id) in ids.enumerated() {
+            let record = Self.isolatedRecord(id, on: monitor, space: 0)
+            record.offScreen = false
+            record.tilingMode = .gridOffFloating
+            engine.catalog.register(record)
+            workspace.floating[id] = Box(x: monitor.frame.x + 40 + Double(offset) * 0.5, y: 120, width: 320, height: 240)
+        }
+        check(engine.setGrid(.on, monitorID: monitor.id) == .applied, "the grid comes back")
+        check(workspace.state.columns == [[966_009], [966_003], [966_002], [966_001]],
+              "the newcomers become columns from left to right, whatever their numbers: \(workspace.state.columns)")
+    }
+
     mutating func theGridReturnsWithTheNewcomersAtTheEndOfItsColumns() {
         let fixture = gridFixture(964, x: 964_000, windows: [964_001, 964_002], focus: 964_002)
         let engine = fixture.engine

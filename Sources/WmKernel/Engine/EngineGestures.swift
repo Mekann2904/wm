@@ -8,7 +8,11 @@ extension Engine {
             let workspaceIndex = store.index(ofWorkspace: address.workspaceID, for: monitorID),
             let context = workspaceContext(monitorID: monitorID, index: workspaceIndex)
         else { return }
-        guard !hasActiveTransition(on: monitorID) else { return }
+        guard !hasActiveTransition(on: monitorID) else {
+            // The pointer may hold still through the transition: the last slot is no longer shown.
+            clearDropTarget()
+            return
+        }
         if isLayoutPin(id) { return }
         let monitor = context.monitor
         let workspace = context.workspace
@@ -81,6 +85,12 @@ extension Engine {
         var splitApplied = false
         if vertical != nil || (horizontal != nil && !regionRoute) {
             let before = layoutGeometry(workspace.state, monitor: monitor)
+            let ungrouped = workspace.state.pageGroups
+            let nextGroup = workspace.state.nextGroupId
+            defer {
+                // A drag on an outer edge changes no split: the group it minted is not the user's.
+                if !splitApplied && !live { workspace.state.pageGroups = ungrouped; workspace.state.nextGroupId = nextGroup }
+            }
             guard let groupID = Model.groupVisiblePage(
                 &workspace.state,
                 policy: modelPolicy(on: monitor.id),

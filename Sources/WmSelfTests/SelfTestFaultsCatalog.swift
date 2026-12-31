@@ -130,6 +130,7 @@ extension SelfTest {
         partialListingKeepsRecords()
         liveWindowMissingFromTheListingKeepsItsRecord()
         massVanishingHoldsForThreeScansThenForgets()
+        confirmedMassRemovalClearsWorkspaceRows()
         scansThatShareAClockTickBothCount()
         deadRowDiesAfterTheScanThatListsNothing()
         discoveredRecordNeedsTheListingToConfirmIt()
@@ -208,6 +209,29 @@ extension SelfTest {
         )
         check(engine.tiledAssignment(of: ids[1]) != nil, "H1: the live window keeps its row")
         check(engine.audit().isEmpty, "H1: a live omission leaves a valid engine")
+    }
+
+    mutating func confirmedMassRemovalClearsWorkspaceRows() {
+        let monitor = Self.isolatedDisplay(923, x: 922_000)
+        let ids: [WindowId] = [1_610_351, 1_610_352]
+        let world = CatalogWorld(monitor: monitor, live: Set(ids), basePID: 1_602_000)
+        let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        for id in ids { engine.catalog.register(Self.catalogRecord(id, world, title: "closing")) }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: ids.map { [$0] }, focused: ids[0])
+        engine.focusedWindowID = ids[0]
+        engine.fullReconcile()
+        world.kill(Set(ids))
+        world.listing = []
+        for _ in 0..<3 {
+            engine.fullReconcile()
+            check(workspace.state.columns == ids.map { [$0] }, "a mass disappearance waits for confirmation")
+        }
+        engine.fullReconcile()
+        check(ids.allSatisfy { engine.catalog.records[$0] == nil }, "the fourth scan confirms both deaths")
+        check(workspace.state.columns.isEmpty && engine.focusedWindowID == nil,
+              "confirmed deaths clear both workspace rows and keyboard focus on the same scan")
     }
 
     mutating func massVanishingHoldsForThreeScansThenForgets() {

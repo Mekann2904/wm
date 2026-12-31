@@ -15,6 +15,28 @@ extension SelfTest {
         check(StateWriter(save: { _ in true }).flushNow(snapshot), "successful state flush reports success")
     }
 
+    /// Waiting for the writes lets a queued save finish, so an exit after it orphans no temp file.
+    mutating func waitingForWritesDrainsTheWriter() {
+        let snapshot = StatePersistence.Snapshot()
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        let writer = StateWriter { _ in
+            entered.signal()
+            release.wait()
+            done.signal()
+            return true
+        }
+        let engine = Self.isolatedEngine(config: Config())
+        engine.stateWriter = writer
+        writer.enqueue(snapshot)
+        check(entered.wait(timeout: .now() + 2) == .success && done.wait(timeout: .now()) == .timedOut,
+              "fixture: the save is in flight")
+        DispatchQueue.global().async { release.signal() }
+        engine.waitForWrites()
+        check(done.wait(timeout: .now()) == .success, "waiting for the writer lets the queued save finish")
+    }
+
     mutating func legacyMigrationRejections() {
         let baseMonitor = #""monitors":[{"monitorID":7,"activeWorkspaceID":1,"workspaces":[{"id":1,"state":{"columns":[[10]],"viewport":0,"focused":10,"displayedPage":null,"pageGroups":[],"nextGroupId":1},"floating":[]}]}]"#
         let common = #""savedAt":1,"lastApplied":[],"focusedWindowID":10"#

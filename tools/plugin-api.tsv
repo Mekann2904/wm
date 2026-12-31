@@ -163,9 +163,10 @@ WmCore	Contract	plugin	let	PluginContext.settings	public let settings: PluginSet
 WmCore	Contract	plugin	func	PluginContext.stateDirectory	public static func stateDirectory(for plugin: String) -> URL
 WmCore	Contract	plugin	let	PluginContext.stateDirectory	public let stateDirectory: URL
 WmCore	Contract	plugin	type	PluginHoldSpec	public struct PluginHoldSpec
-WmCore	Contract	plugin	init	PluginHoldSpec.init	public init(keyCode: UInt16, window: Double, request: @escaping (UInt16) -> Ipc.Request?)
+WmCore	Contract	plugin	init	PluginHoldSpec.init	public init(keyCode: UInt16, window: Double, singlePressKeys: Set<UInt16> = [], request: @escaping (UInt16) -> Ipc.Request?)
 WmCore	Contract	plugin	let	PluginHoldSpec.keyCode	public let keyCode: UInt16
 WmCore	Contract	plugin	let	PluginHoldSpec.request	public let request: (UInt16) -> Ipc.Request?
+WmCore	Contract	plugin	let	PluginHoldSpec.singlePressKeys	public let singlePressKeys: Set<UInt16>
 WmCore	Contract	plugin	let	PluginHoldSpec.window	public let window: Double
 WmCore	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 WmCore	Contract	plugin	func	PluginHost.activeWorkspaceIndex	func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
@@ -824,6 +825,10 @@ WmRuntime	WmRuntime	package	func	Ipc.send	public static func send(_ request: Req
 WmRuntime	WmRuntime	package	var	Ipc.socketPath	public static var socketPath: String
 WmSelfTests	WmSelfTests	suite	type	ArchivedContext	public final class ArchivedContext
 WmSelfTests	WmSelfTests	suite	type	BenchKernel	public final class BenchKernel
+WmSelfTests	WmSelfTests	suite	type	BenchKernel.BenchDisplay	public enum BenchDisplay: String, CaseIterable
+WmSelfTests	WmSelfTests	suite	var	BenchKernel.BenchDisplay.backingScale	public var backingScale: Double
+WmSelfTests	WmSelfTests	suite	var	BenchKernel.BenchDisplay.label	public var label: String
+WmSelfTests	WmSelfTests	suite	var	BenchKernel.BenchDisplay.points	public var points: (width: Double, height: Double)
 WmSelfTests	WmSelfTests	suite	type	BenchKernel.ScanScript	public final class ScanScript
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.ScanScript.ids	public var ids: Set<WindowId> = []
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.ScanScript.updates	public var updates: [WindowId: Box] = [:]
@@ -833,7 +838,7 @@ WmSelfTests	WmSelfTests	suite	func	BenchKernel.construct	public func construct<T
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil)
 WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, slowWallpaperDecodeSeconds seconds: Double)
-WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public init(windows: Int, monitors: [MonitorInfo]? = nil, wallpaperDecode: @escaping (URL, CGSize) -> CGImage?)
+WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, wallpaperDecode: @escaping (URL, CGSize) -> CGImage?)
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.nudge	public let nudge: WindowRecord
 WmSelfTests	WmSelfTests	suite	func	BenchKernel.pointer	public func pointer(at point: Point)
 WmSelfTests	WmSelfTests	suite	func	BenchKernel.reconcile	public func reconcile()

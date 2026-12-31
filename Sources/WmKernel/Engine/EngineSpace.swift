@@ -918,8 +918,9 @@ extension Engine {
 
     @inline(__always)
     func frameWriteSuppressed(_ record: WindowRecord, context: MonitorPublishContext) -> Bool {
-        if record.offScreen || record.isNativeFullscreen || context.suspended { return true }
-        if let space = record.spaceID {
+        let flags = record.publishFlags
+        if flags.offScreen || flags.isNativeFullscreen || context.suspended { return true }
+        if let space = flags.spaceID {
             if let displaySpace = context.displaySpace {
                 if space != displaySpace || !context.displaySpaceVisible { return true }
             } else {

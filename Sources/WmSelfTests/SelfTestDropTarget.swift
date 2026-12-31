@@ -63,6 +63,16 @@ extension SelfTest {
             && turned.map { abs($0.slot.x - afterTurn!.x) < 0.01 && abs($0.slot.y - afterTurn!.y) < 0.01 } == true,
             "a drop that turns the page is reported where it will stand, on the display (got reported \(String(describing: turned?.slot)), landed \(String(describing: afterTurn)), columns \(workspace.state.columns), viewport \(workspace.state.viewport), focused \(String(describing: engine.focusedWindowID)))")
 
+        kernel.cancel()
+        kernel.movePointer(to: kernel.point(at: windows[1]))
+        kernel.drag(windows[0])
+        check(last(reports)?.window == windows[0], "fixture: the drag previews before a transition")
+        engine.transitionExtension = ScriptedTransitions()
+        _ = Self.holdTransition([windows[1]], on: monitor.id, in: engine)
+        kernel.drag(windows[0])
+        check(last(reports) == nil, "a preview during a live transition reports no target")
+        engine.stopTransitions(on: monitor.id)
+
         kernel.movePointer(to: kernel.point(at: windows[1]))
         kernel.drag(windows[0])
         engine.forgetWindow(windows[2])

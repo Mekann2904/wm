@@ -19,6 +19,9 @@ extension SelfTest {
         dragRollbackKeepsAnotherWindowsMove()
         rollbackAfterACommittedMoveIsANoOp()
         overviewDropTargetsByIDAfterAPrune()
+        overviewDropToAHiddenCardLeavesTheFocusOnTheShownWorkspace()
+        statusListsFloatsByNumber()
+        overviewDropParksTheDestinationAfterAPrune()
         prunedWorkspaceRefreshesTheOverlayOnce()
         modelMembershipRules()
         suspendedCauseRules()
@@ -267,6 +270,107 @@ extension SelfTest {
         check(
             !engine.store.audit().contains { $0.invariant == .windowInTwoWorkspaces },
             "H25: an overview drop never leaves a window in two workspaces"
+        )
+    }
+
+    /// A drop onto a card that is not shown leaves the keyboard focus on the shown workspace, as
+    /// a move without follow does.
+    mutating func overviewDropToAHiddenCardLeavesTheFocusOnTheShownWorkspace() {
+        let monitor = Self.isolatedDisplay(946, x: 972_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let dragged = Self.isolatedRecord(946_801, on: monitor, space: 3, pid: 995_804)
+        let mate = Self.isolatedRecord(946_802, on: monitor, space: 3, pid: 995_805)
+        let holder = Self.isolatedRecord(946_803, on: monitor, space: 3, pid: 995_806)
+        for record in [dragged, mate, holder] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        first.state = WorkspaceState(columns: [[dragged.windowID], [mate.windowID]], focused: dragged.windowID)
+        engine.store.ensureWorkspace(id: 3, for: monitor.id)!.state = WorkspaceState(columns: [[holder.windowID]])
+        engine.focusedWindowID = dragged.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        let card = engine.overviewWorkspaces(monitorID: monitor.id)!.workspaces.last!
+        check(
+            engine.overviewDrop(id: dragged.windowID, into: card.address, contentPoint: Point(x: 200, y: 200)),
+            "the drop onto the hidden card is accepted"
+        )
+        let focus = engine.focusedWindowID.flatMap { engine.assignment(of: $0) }
+        check(
+            focus?.index == 0 && engine.focusedWindowID == mate.windowID
+                && engine.focusReportIsVisible(mate.windowID),
+            "the keyboard focus stays on the shown workspace"
+        )
+    }
+
+    /// The status lists a workspace's floats by number, whatever order they came in.
+    mutating func statusListsFloatsByNumber() {
+        var floats: [[UInt64]] = []
+        let orders: [(Int, [Int])] = [(0, [946_811, 946_812, 946_813]), (1, [946_813, 946_811, 946_812])]
+        for (offset, ids) in orders {
+            let monitor = Self.isolatedDisplay(MonitorId(950 + offset), x: 976_000 + Double(offset) * 10_000)
+            let engine = Self.engineFixture(monitors: [monitor])
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            for id in ids {
+                let record = Self.isolatedRecord(WindowId(id), on: monitor, space: 0, pid: 995_804)
+                record.tilingMode = .userFloating
+                engine.catalog.register(record)
+                workspace.floating[record.windowID] = Box(x: 10, y: 10, width: 300, height: 200)
+            }
+            let json = try? JSONSerialization.jsonObject(with: Data(engine.statusJSON().utf8)) as? [String: Any]
+            let shown = json?["monitors"] as? [[String: Any]]
+            let workspaces = shown?.first?["workspaces"] as? [[String: Any]]
+            floats.append((workspaces?.first?["floating"] as? [NSNumber])?.map(\.uint64Value) ?? [])
+        }
+        check(floats.count == 2 && !floats[0].isEmpty && floats[0] == floats[1]
+              && floats[0] == [946_811, 946_812, 946_813] as [UInt64],
+              "the floats read by number in both statuses (got \(floats))")
+    }
+
+    /// A drop whose relayout prunes workspaces parks the destination under its new index.
+    mutating func overviewDropParksTheDestinationAfterAPrune() {
+        let monitor = Self.isolatedDisplay(951, x: 977_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let dragged = Self.isolatedRecord(951_801, on: monitor, space: 3, pid: 995_804)
+        let holder = Self.isolatedRecord(951_802, on: monitor, space: 3, pid: 995_805)
+        let active = Self.isolatedRecord(951_803, on: monitor, space: 3, pid: 995_806)
+        for record in [dragged, holder, active] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.ensureWorkspace(id: 2, for: monitor.id)!.state = WorkspaceState(columns: [[dragged.windowID]])
+        let destination = engine.store.ensureWorkspace(id: 3, for: monitor.id)!
+        destination.state = WorkspaceState(columns: [[holder.windowID]])
+        engine.store.ensureWorkspace(id: 4, for: monitor.id)!.state = WorkspaceState(columns: [[active.windowID]])
+        engine.store.setActiveWorkspace(index: 3, for: monitor.id)
+        engine.focusedWindowID = active.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        guard let plan = engine.overviewWorkspaces(monitorID: monitor.id),
+              plan.workspaces.count == 4
+        else {
+            check(false, "fixture: four cards, the last one shown")
+            return
+        }
+        engine.deferred.prunes.insert(monitor.id)
+        check(
+            engine.overviewDrop(
+                id: dragged.windowID,
+                into: plan.workspaces[2].address,
+                contentPoint: Point(x: 200, y: 200)
+            ),
+            "the drop onto the third card is accepted"
+        )
+        check(
+            engine.store.workspaces(for: monitor.id).map(\.id) == [3, 4],
+            "the prunes removed the two workspaces the drop left empty"
+        )
+        check(
+            engine.lastApplied[holder.windowID] == engine.parkFrame(for: holder, monitor: monitor),
+            "the destination's window is parked at its layout size"
         )
     }
 

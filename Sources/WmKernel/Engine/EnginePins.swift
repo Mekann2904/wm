@@ -6,7 +6,8 @@ import WmCore
 package final class LayoutPins {
     package private(set) var providers: [any LayoutOverride] = []
 
-    package func add(_ provider: any LayoutOverride) {
+    @discardableResult package func add(_ provider: any LayoutOverride) -> Bool {
+        guard !providers.contains(where: { $0 === provider }) else { return false }
         providers.append(provider)
         providers = providers.enumerated()
             .sorted { left, right in
@@ -15,6 +16,7 @@ package final class LayoutPins {
                     : left.offset < right.offset
             }
             .map(\.element)
+        return true
     }
 
     func remove(_ provider: any LayoutOverride) {
@@ -30,7 +32,12 @@ extension Engine {
             )
             return false
         }
-        pins.add(provider)
+        guard pins.add(provider) else {
+            refusePluginRegistration(
+                "\(type(of: provider)) refused: the provider is already registered"
+            )
+            return false
+        }
         return true
     }
 
@@ -130,15 +137,9 @@ extension Engine {
         return released
     }
 
-    /// Ends every pin `provider` holds on every workspace, and the provider itself.
+    /// Detaches `provider`: the kernel asks it no more. The pins it keeps stay its to remember,
+    /// so a daemon stop (every plugin is resigned) does not erase what it persists.
     func releaseLayoutPins(of provider: any LayoutOverride) {
-        for monitor in store.monitors {
-            for workspace in store.workspaces(for: monitor.id) {
-                if let pin = provider.pin(in: workspace, monitor: monitor) {
-                    provider.release(pin, in: workspace, monitor: monitor)
-                }
-            }
-        }
         pins.remove(provider)
     }
 

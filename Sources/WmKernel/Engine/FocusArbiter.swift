@@ -147,7 +147,7 @@ package final class FocusArbiter {
             raiseEligible: eligible,
             sameActiveApp: sameActive,
             targetIsTiled: record.isTiled,
-            previousIsTiled: previousFocused.flatMap { engine.catalog.records[$0]?.isTiled } ?? false,
+            previousIsTiled: previousFocused.flatMap { engine.catalog.fastRecords[$0]?.isTiled } ?? false,
             gridOn: resolvedLocation.flatMap {
                 engine.workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace.grid.isOn
             } ?? false,
@@ -162,7 +162,7 @@ package final class FocusArbiter {
     private func isSameActiveAppFocus(record: WindowRecord, previousFocused: WindowId?) -> Bool {
         guard let previousFocused,
             previousFocused != record.windowID,
-            let previousRecord = engine.catalog.records[previousFocused],
+            let previousRecord = engine.catalog.fastRecords[previousFocused],
             previousRecord.pid == record.pid,
             engine.platform.frontmostPID == record.pid
         else { return false }
@@ -175,7 +175,9 @@ package final class FocusArbiter {
         guard let location,
             let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
         else { return true }
-        let targetBox = engine.lastLayoutBoxes[record.windowID] ?? record.frame
+        let layoutBoxes = engine.layoutBoxes
+        let fastRecords = engine.catalog.fastRecords
+        let targetBox = layoutBoxes[record.windowID] ?? record.frame
         let insetTarget = Box(
             x: targetBox.x + 1,
             y: targetBox.y + 1,
@@ -185,16 +187,16 @@ package final class FocusArbiter {
         guard insetTarget.width > 0, insetTarget.height > 0 else { return true }
         for column in context.workspace.state.columns {
             for otherID in column where otherID != record.windowID {
-                guard let other = engine.catalog.records[otherID] else { continue }
+                guard let other = fastRecords[otherID] else { continue }
                 if sameAppOnly && other.pid != record.pid { continue }
-                let otherBox = engine.lastLayoutBoxes[otherID] ?? other.frame
+                let otherBox = layoutBoxes[otherID] ?? other.frame
                 if insetTarget.overlaps(otherBox) { return true }
             }
         }
         for otherID in context.workspace.floating.keys where otherID != record.windowID {
-            guard let other = engine.catalog.records[otherID] else { continue }
+            guard let other = fastRecords[otherID] else { continue }
             if sameAppOnly && other.pid != record.pid { continue }
-            let otherBox = engine.lastLayoutBoxes[otherID] ?? other.frame
+            let otherBox = layoutBoxes[otherID] ?? other.frame
             if insetTarget.overlaps(otherBox) { return true }
         }
         return false

@@ -741,6 +741,225 @@ extension SelfTest {
         engine.focusController.cancelPendingFocus()
     }
 
+    /// A context grafted by a reconcile joins the survivor beside the user's focus: the focus
+    /// the file archived does not replace the live one.
+    mutating func reconcileGraftDoesNotStealTheLiveFocus() {
+        let survivor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let retired = MonitorInfo(
+            id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000002"
+        )
+        let session = "reconcile-graft-focus-fixture"
+        let live: WindowId = 995_841
+        let late: WindowId = 995_842
+        let liveRecord = Self.isolatedRecord(live, on: survivor, space: 7)
+        liveRecord.offScreen = false
+        let lateRecord = Self.isolatedRecord(late, on: survivor, space: 8)
+        lateRecord.offScreen = false
+        let snapshot = StatePersistence.Snapshot(
+            monitors: [StatePersistence.MonitorSnapshot(
+                monitorID: survivor.id,
+                activeWorkspaceID: 1,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 1, state: WorkspaceState(columns: [[live]], focused: live)
+                )],
+                displayUUID: survivor.uuid,
+                nativeSpaceID: 7,
+                windowServerSession: session,
+                monitorFrame: survivor.frame
+            )],
+            focusedWindowID: live,
+            inactiveMonitors: [StatePersistence.MonitorSnapshot(
+                monitorID: retired.id,
+                activeWorkspaceID: 2,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 2,
+                    state: WorkspaceState(columns: [[late]], focused: late)
+                )],
+                displayUUID: retired.uuid,
+                nativeSpaceID: 8,
+                windowServerSession: session,
+                monitorFrame: retired.frame
+            )]
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [survivor])
+        Self.scriptedPlatform(of: engine).session = session
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [survivor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        var shown: Set<WindowId> = [live]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: shown, frameUpdates: [:],
+                  discovered: [liveRecord, lateRecord].filter { shown.contains($0.windowID) },
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: shown)
+        }
+        check(engine.restore(from: snapshot), "restart accepts the remaining display projection")
+        check(engine.focusedWindowID == live && engine.hibernatedWindowIDs.contains(late),
+              "fixture: the live focus is on the survivor and the late window is archived")
+        shown.insert(late)
+        engine.fullReconcile()
+        check(engine.assignment(of: late)?.monitor == survivor.id,
+              "the late window from the archived context is grafted into the survivor")
+        check(engine.store.activeWorkspace(for: survivor.id)?.id == 1 && engine.focusedWindowID == live,
+              "the graft leaves the survivor's shown workspace and the live focus alone")
+    }
+
+    /// A context grafted by a reconcile brings its floating reasons and its pin along, as an
+    /// installed context does: the file stays saveable and the float stays a float.
+    mutating func reconcileGraftCarriesFloatingReasonsAndPins() {
+        let survivor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let retired = MonitorInfo(
+            id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000002"
+        )
+        let session = "reconcile-graft-float-fixture"
+        let live: WindowId = 995_851
+        let late: WindowId = 995_852
+        let lateFloat: WindowId = 995_853
+        let latePin: WindowId = 995_854
+        let liveRecord = Self.isolatedRecord(live, on: survivor, space: 7)
+        liveRecord.offScreen = false
+        let lateRecord = Self.isolatedRecord(late, on: survivor, space: 8)
+        lateRecord.offScreen = false
+        let floatRecord = Self.isolatedRecord(lateFloat, on: survivor, space: 8)
+        floatRecord.offScreen = false
+        let pinRecord = Self.isolatedRecord(latePin, on: survivor, space: 8)
+        pinRecord.offScreen = false
+        let snapshot = StatePersistence.Snapshot(
+            monitors: [StatePersistence.MonitorSnapshot(
+                monitorID: survivor.id,
+                activeWorkspaceID: 1,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 1, state: WorkspaceState(columns: [[live]], focused: live)
+                )],
+                displayUUID: survivor.uuid,
+                nativeSpaceID: 7,
+                windowServerSession: session,
+                monitorFrame: survivor.frame
+            )],
+            focusedWindowID: live,
+            inactiveMonitors: [StatePersistence.MonitorSnapshot(
+                monitorID: retired.id,
+                activeWorkspaceID: 2,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 2,
+                    state: WorkspaceState(columns: [[late]], focused: lateFloat),
+                    floating: [StatePersistence.FloatingPlacement(
+                        id: lateFloat, disposition: .userFloating,
+                        frame: Box(x: retired.frame.x + 50, y: 60, width: 300, height: 200)
+                    )]
+                )],
+                pinned: [StatePersistence.FloatingPlacement(
+                    id: latePin, disposition: .naturallyFloating, frame: retired.frame
+                )],
+                displayUUID: retired.uuid,
+                nativeSpaceID: 8,
+                windowServerSession: session,
+                monitorFrame: retired.frame
+            )]
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [survivor])
+        Self.scriptedPlatform(of: engine).session = session
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [survivor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        var shown: Set<WindowId> = [live]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: shown, frameUpdates: [:],
+                  discovered: [liveRecord, lateRecord, floatRecord, pinRecord].filter { shown.contains($0.windowID) },
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: shown)
+        }
+        check(engine.restore(from: snapshot),
+              "restart accepts the remaining display projection (\(StatePersistence.rejection(of: snapshot) ?? "ok"))")
+        shown.insert(late)
+        shown.insert(lateFloat)
+        shown.insert(latePin)
+        engine.fullReconcile()
+        let grafted = engine.store.workspaces(for: survivor.id).first { $0.id == 2 }
+        check(grafted?.floating[lateFloat] != nil && floatRecord.tilingMode == .userFloating
+              && !floatRecord.isTiled,
+              "the archived float keeps its reason: a float in the grafted workspace")
+        check(engine.pinnedPlacements[latePin]?.monitor == survivor.id
+              && engine.pinnedPlacements[latePin]?.frame == survivor.frame,
+              "the archived pin follows its window to the survivor")
+        let saved = engine.snapshotForPersistence()
+        let savedFloat = saved.monitors.first?.workspaces.first { $0.id == 2 }?.floating.first { $0.id == lateFloat }
+        check(StatePersistence.rejection(of: saved) == nil && savedFloat?.disposition == .userFloating,
+              "the grafted workspace saves with its float (got \(StatePersistence.rejection(of: saved) ?? "ok"))")
+    }
+
+    /// A context the file archived under a stale display id is keyed by the display's current id:
+    /// the shutdown restore, the snapshot and the audit read that id.
+    mutating func hibernatedContextTakesTheDisplaysCurrentID() {
+        let survivor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let returned = MonitorInfo(
+            id: 903, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000002"
+        )
+        let session = "stale-monitor-id-fixture"
+        let live: WindowId = 995_861
+        let archived: WindowId = 995_862
+        let liveRecord = Self.isolatedRecord(live, on: survivor, space: 7)
+        liveRecord.offScreen = false
+        let snapshot = StatePersistence.Snapshot(
+            monitors: [StatePersistence.MonitorSnapshot(
+                monitorID: survivor.id,
+                activeWorkspaceID: 1,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 1, state: WorkspaceState(columns: [[live]], focused: live)
+                )],
+                displayUUID: survivor.uuid,
+                nativeSpaceID: 7,
+                windowServerSession: session,
+                monitorFrame: survivor.frame
+            )],
+            focusedWindowID: live,
+            inactiveMonitors: [StatePersistence.MonitorSnapshot(
+                monitorID: 902,
+                activeWorkspaceID: 2,
+                workspaces: [StatePersistence.WorkspaceSnapshot(
+                    id: 2, state: WorkspaceState(columns: [[archived]], focused: archived)
+                )],
+                displayUUID: returned.uuid,
+                nativeSpaceID: 8,
+                windowServerSession: session,
+                monitorFrame: returned.frame
+            )]
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [survivor, returned])
+        Self.scriptedPlatform(of: engine).session = session
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [survivor.id: 7, returned.id: 9]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: [live], frameUpdates: [:], discovered: [liveRecord],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [live])
+        }
+        check(engine.restore(from: snapshot) && engine.hibernatedWindowIDs.contains(archived),
+              "the archived Space of the reconnected display hibernates")
+        check(engine.spaceContexts.keys.allSatisfy { $0.monitor == returned.id },
+              "the hibernated box is keyed by the display's current id (got \(engine.spaceContexts.keys.map(\.monitor)))")
+        let saved = engine.snapshotForPersistence()
+        check(saved.inactiveMonitors?.allSatisfy { $0.monitorID == returned.id } == true,
+              "the file names the display's current id")
+        check(engine.audit().isEmpty, "the engine audits clean")
+    }
+
     mutating func restartReclaimsGraftArchivedBySpaceSwitch() {
         let survivor = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),

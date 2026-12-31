@@ -100,14 +100,27 @@ package final class Engine {
     package var pluginBeingServed: String?
     package var layoutExtension: (any LayoutExtension)?
 
-    package var lastApplied: [WindowId: Box] = [:]
+    package let appliedBoxes = FlatWindowMap<Box>()
+    package var lastApplied: [WindowId: Box] {
+        get { appliedBoxes.toDictionary() }
+        set { appliedBoxes.replaceAll(from: newValue) }
+    }
     var lastGlideFrameAt: [MonitorId: CFTimeInterval] = [:]
 
-    package var gaveUpWrites: Set<WindowId> = []
+    package var gaveUpWrites: Set<WindowId> = [] {
+        didSet { updateSuccessReportDemand() }
+    }
 
     /// The windows a park resized whose slide snapshot is due once their resize is written: a
     /// capture before that reads the window at its old size.
-    package var snapshotWarms: Set<WindowId> = []
+    package var snapshotWarms: Set<WindowId> = [] {
+        didSet { updateSuccessReportDemand() }
+    }
+    private var hasTrackedWriteFailures = false
+
+    private func updateSuccessReportDemand() {
+        applier.setNeedsSuccessReport(hasTrackedWriteFailures || !gaveUpWrites.isEmpty || !snapshotWarms.isEmpty)
+    }
 
     package var nativeFullscreenProbes: Set<WindowId> = []
     package var nativeFullscreenBlindPids: Set<pid_t> = []
@@ -119,10 +132,32 @@ package final class Engine {
     public internal(set) var overviewOpenMonitorID: MonitorId?
 
     package var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:] {
-        didSet { visibleColumnsCacheRouting = -1 }
+        didSet {
+            if !suppressVisibleColumnsInvalidation {
+                visibleColumnsCacheRouting = -1
+            }
+        }
     }
+    private var suppressVisibleColumnsInvalidation = false
     private var visibleColumnsCacheRouting = -1
     private var visibleColumnsCache: [(id: MonitorId, count: Int)] = []
+
+    package func setVisibleColumns(_ count: Int, for monitor: MonitorInfo) {
+        let clamped = max(count, 1)
+        suppressVisibleColumnsInvalidation = true
+        visibleColumnsByDisplay[monitor.display] = count
+        suppressVisibleColumnsInvalidation = false
+        let routing = store.workspaceRouting()
+        if visibleColumnsCacheRouting == routing {
+            for i in 0..<visibleColumnsCache.count {
+                if visibleColumnsCache[i].id == monitor.id {
+                    visibleColumnsCache[i].count = clamped
+                    return
+                }
+            }
+        }
+        visibleColumnsCacheRouting = -1
+    }
 
     /// The reserved region's width per display: what its owner last set, and what the state file
     /// holds under the names `panelWidthsByDisplay` and `panelWidth` it had before the region
@@ -260,6 +295,11 @@ package final class Engine {
     /// is minimized, so the inactive workspaces do not ask its application again until it is
     /// un-minimized or a listing shows it (Dec 18).
     package var minimizedConfirmed: Set<WindowId> = []
+    /// The windows an off-screen episode asked about once and the application said were not
+    /// minimized: they are off-screen for a reason the flag cannot clear (a hidden application, an
+    /// ordered-out window), so nothing asks or rewrites them until a listing shows them or a
+    /// minimize notice comes.
+    package var offScreenChecked: Set<WindowId> = []
     /// The is-minimized asks and the un-minimize notices of a window, counted (Dec 19). An answer
     /// confirms the window only while the count is the one at its ask: one that lands after the
     /// window was un-minimized confirms nothing.
@@ -283,7 +323,20 @@ package final class Engine {
         work(on: monitor).lastInputSerial = inputSerial
     }
 
-    package var lastLayoutBoxes: [WindowId: Box] = [:]
+    package let layoutBoxes = FlatWindowMap<Box>()
+    private var cachedLayoutBoxesDict: [WindowId: Box]?
+    package var lastLayoutBoxes: [WindowId: Box] {
+        get {
+            if let cached = cachedLayoutBoxesDict { return cached }
+            let dict = layoutBoxes.toDictionary()
+            cachedLayoutBoxesDict = dict
+            return dict
+        }
+        set {
+            layoutBoxes.replaceAll(from: newValue)
+            cachedLayoutBoxesDict = newValue
+        }
+    }
     var lastPublishedViewport: [MonitorId: Double] = [:]
     package private(set) var layoutGeneration: UInt = 0
     package var frameEvidenceVersion: UInt = 0
@@ -300,6 +353,7 @@ package final class Engine {
     var lastLayoutBoxOrder: [MonitorId: [WindowId]] = [:]
     var batchScratch: [FrameApplier.BatchWrite] = []
     var observeAppsScratch: [pid_t: [WindowId]] = [:]
+    var observeSinglePidScratch: [WindowId] = []
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
         let previous = lastLayoutBoxOwners[monitor.id]
@@ -322,29 +376,20 @@ package final class Engine {
             }
             if let previous {
                 for id in previous where boxes[id] == nil {
-                    lastLayoutBoxes[id] = nil
+                    layoutBoxes.removeValue(forKey: id)
                 }
             }
             lastLayoutBoxOwners[monitor.id] = published
             lastLayoutBoxOrder[monitor.id] = nil
         }
         var changed = !sameKeys
-        if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
-            for (id, box) in boxes {
-                if lastLayoutBoxes[id] != box {
-                    changed = true
-                    break
-                }
-            }
-            if changed { lastLayoutBoxes = boxes }
-        } else {
-            for (id, box) in boxes {
-                if lastLayoutBoxes.updateValue(box, forKey: id) != box {
-                    changed = true
-                }
+        for (id, box) in boxes {
+            if layoutBoxes.updateValue(box, forKey: id) != box {
+                changed = true
             }
         }
         if changed {
+            cachedLayoutBoxesDict = nil
             layoutGeneration &+= 1
             noteDecoration(.changed)
         }
@@ -377,7 +422,7 @@ package final class Engine {
                 }
                 if let previous {
                     for id in previous where !published.contains(id) {
-                        lastLayoutBoxes[id] = nil
+                        layoutBoxes.removeValue(forKey: id)
                     }
                 }
                 lastLayoutBoxOwners[monitor.id] = published
@@ -385,14 +430,18 @@ package final class Engine {
             lastLayoutBoxOrder[monitor.id] = order
         }
         if changed {
+            cachedLayoutBoxesDict = nil
             layoutGeneration &+= 1
             noteDecoration(.changed)
         }
     }
 
     func discardPublishedBoxes(on monitor: MonitorId) {
-        for id in lastLayoutBoxOwners.removeValue(forKey: monitor) ?? [] { lastLayoutBoxes[id] = nil }
+        for id in lastLayoutBoxOwners.removeValue(forKey: monitor) ?? [] {
+            layoutBoxes.removeValue(forKey: id)
+        }
         lastLayoutBoxOrder[monitor] = nil
+        cachedLayoutBoxesDict = nil
         layoutGeneration &+= 1
         noteDecoration(.changed)
     }
@@ -500,7 +549,7 @@ package final class Engine {
             for record in succeeded {
                 if record.writeFailures == 0 && !hasGaveUp && !hasWarms { continue }
                 let id = record.windowID
-                guard self.catalog.records[id] === record else { continue }
+                guard self.catalog.fastRecords[id] === record else { continue }
                 record.writeFailures = 0
                 if hasGaveUp { self.gaveUpWrites.remove(id) }
                 if hasWarms, self.snapshotWarms.remove(id) != nil { warmed.append(id) }
@@ -508,8 +557,14 @@ package final class Engine {
             if !warmed.isEmpty, self.slidesAnimate, let transitions = self.transitionExtension {
                 transitions.prewarmSnapshots(of: warmed)
             }
+            if self.hasTrackedWriteFailures && !succeeded.isEmpty {
+                if !self.catalog.records.values.contains(where: { $0.writeFailures > 0 }) {
+                    self.hasTrackedWriteFailures = false
+                    self.updateSuccessReportDemand()
+                }
+            }
             guard !failed.isEmpty else { return }
-            let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
+            let identified = failed.filter { self.catalog.fastRecords[$0.windowID] === $0 }
             for record in identified {
                 self.gaveUpWrites.insert(record.windowID)
                 if hasWarms { self.snapshotWarms.remove(record.windowID) }
@@ -518,11 +573,14 @@ package final class Engine {
             repairAttentionRequired = true
             for record in identified {
                 record.writeFailures += 1
+                self.hasTrackedWriteFailures = true
                 if record.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit {
                     self.demoteUnlessMinimized(record)
                 }
             }
+            self.updateSuccessReportDemand()
         }
+        applier.setNeedsSuccessReport(false)
         applier.onFrameMismatch = { [weak self] id, target, observed in
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
@@ -1065,9 +1123,11 @@ package final class Engine {
     }
 
     package func relayoutAll(animated: Bool) {
-        for monitor in store.monitors {
-            relayout(monitor: monitor, animated: animated)
-            parkInactiveWorkspaces(on: monitor)
+        applier.withCoalescedBatches {
+            for monitor in store.monitors {
+                relayout(monitor: monitor, animated: animated)
+                parkInactiveWorkspaces(on: monitor)
+            }
         }
         refreshCaptureWanted()
     }
@@ -1083,13 +1143,13 @@ package final class Engine {
 
     package func forgetWindowRecord(_ id: WindowId) {
         focusArbiter.forgetWindow(id)
-        let pid = catalog.records[id]?.pid
+        let pid = catalog.fastRecords[id]?.pid
         forgetWindowFromArchivedContexts(id)
         catalog.forget(id)
         gaveUpWrites.remove(id)
         snapshotWarms.remove(id)
         ports.watch.forget(window: id)
-        lastApplied[id] = nil
+        appliedBoxes.removeValue(forKey: id)
         if let pid, !catalog.records.values.contains(where: { $0.pid == pid }) {
             nativeFullscreenBlindPids.remove(pid)
         }

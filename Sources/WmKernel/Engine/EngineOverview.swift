@@ -165,11 +165,16 @@ extension Engine {
                 contentPoint: contentPoint,
                 contentWidth: max(geometry.contentWidth, area.width)
             )
-            let frame = Box(
-                x: area.x + content.x - workspace.state.viewport,
-                y: area.y + content.y,
-                width: content.width,
-                height: content.height
+            // The card may be panned: a drop on a page it does not show lands inside the area.
+            let frame = floatLanding(
+                Box(
+                    x: area.x + content.x - workspace.state.viewport,
+                    y: area.y + content.y,
+                    width: content.width,
+                    height: content.height
+                ),
+                of: workspace,
+                on: monitor
             )
             workspace.floating[id] = frame
             record.tilingMode = Engine.floatingMode(for: record)
@@ -177,6 +182,9 @@ extension Engine {
                 ? frame : parkFrame(for: record, monitor: monitor)
             applyFrame(id, target, on: monitorID)
             settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: nil)
+            if focusedWindowID == id, store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
+                focusWorkspaceAnchor(monitorID: monitorID, workspaceIndex: store.activeWorkspaceIndex(for: monitorID))
+            }
             pruneEmptyInactiveWorkspaces(on: monitorID)
             if let source, source.monitor != monitorID {
                 pruneEmptyInactiveWorkspaces(on: source.monitor)
@@ -215,9 +223,15 @@ extension Engine {
         }
 
         relayout(monitor: monitor, animated: false)
-        settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: monitorID)
-        if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
-            park(monitorID: monitorID, workspaceIndex: workspaceIndex)
+        // The relayout may have pruned workspaces: the destination is found again by identity.
+        let destinationIndex = store.index(ofWorkspace: workspace.id, for: monitorID) ?? workspaceIndex
+        settleOverviewSource(source, destination: (monitorID, destinationIndex), landingLaidOut: monitorID)
+        if store.activeWorkspaceIndex(for: monitorID) != destinationIndex {
+            park(monitorID: monitorID, workspaceIndex: destinationIndex)
+            // The keyboard stays with the shown workspace, as after a move that does not follow.
+            if focusedWindowID == id {
+                focusWorkspaceAnchor(monitorID: monitorID, workspaceIndex: store.activeWorkspaceIndex(for: monitorID))
+            }
         }
         pruneEmptyInactiveWorkspaces(on: monitorID)
         if let source, source.monitor != monitorID {
@@ -814,7 +828,7 @@ extension Engine {
                             }
                         }
                         if !workspace.floating.isEmpty {
-                            for id in workspace.floating.keys {
+                            for id in workspace.floating.keys.sorted() {
                                 if let owner = catalog.records[id]?.ownerName, !apps.contains(owner) {
                                     apps.append(owner)
                                 }
@@ -843,7 +857,7 @@ extension Engine {
                         } else {
                             putASCII("[\n")
                             var fi = 0
-                            for id in workspace.floating.keys {
+                            for id in workspace.floating.keys.sorted() {
                                 if fi > 0 { putASCII(",\n") }
                                 putIndent(6); putUInt(id)
                                 fi += 1

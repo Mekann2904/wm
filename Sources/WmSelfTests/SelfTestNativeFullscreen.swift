@@ -291,6 +291,28 @@ extension SelfTest {
         return record
     }
 
+    /// The frame event that returns a flagged window to its slot is the exit signal, even though
+    /// the slot is the frame the window manager wrote and kept.
+    mutating func aFlaggedWindowReturningToItsSlotProbesOnThatFrameEvent() {
+        let monitor = Self.isolatedDisplay(953, x: 979_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let record = Self.fullscreenRecord(953_801, pid: 995_815, frame: Box(), space: 3)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[record.windowID]])
+        engine.relayout(monitor: monitor, animated: false)
+        let slot = engine.lastApplied[record.windowID]!
+        engine.setNativeFullscreen(true, id: record.windowID)
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.reportedFrame = { _ in slot }
+        platform.nativeFullscreen = { _ in false }
+        engine.tell(.moved(record.windowID))
+        Self.pumpRunLoop { !record.isNativeFullscreen }
+        check(!record.isNativeFullscreen, "the slot frame of a flagged window asks, and the flag clears without a scan")
+    }
+
     mutating func nativeFullscreenWriteSuppression() {
         let monitor = MonitorInfo(
             id: 901,

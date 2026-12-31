@@ -82,6 +82,9 @@ extension Engine {
             else { return }
             noteInput(on: monitor.id)
             relayout(monitor: monitor, animated: transitionsAnimate)
+            // The switch focused the pin's former target before the swap moved the pin: the
+            // selection takes the keyboard, as selectIntoSolitaryPin gives it.
+            if focusedWindowID != id { focusWindow(id) }
         }
         if location.index != activeIndex {
             workspaces[location.index].state.focused = id

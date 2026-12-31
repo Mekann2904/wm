@@ -83,13 +83,33 @@ extension SelfTest {
     /// a stopped host registers nothing, and a plugin that stopped is asked nothing.
     mutating func pluginLifetime() {
         pluginClaimWindow()
+        refusedClaimsGiveNoAuthority()
         pluginClaimFromACallback()
         aPluginsFocusRequestShowsAHiddenWorkspace()
+        aPluginAddsOneLayoutOverride()
         pluginResignReleasesEveryRegistration()
         resignHoldsNothingOfThePlugin()
         pluginObservationIsOnePerPlugin()
         daemonStopsPluginsBeforeTheRestore()
         aDaemonThatNeverStartedShutsDownAsIfItNeverRan()
+    }
+
+    mutating func refusedClaimsGiveNoAuthority() {
+        let engine = Self.isolatedEngine(config: Config(), monitors: [])
+        engine.transitionExtension = nil
+        let unnamed = PluginHostHandle(engine: engine, owner: "")
+        check(unnamed.claimFloatingWindow(91) == nil, "a refused claim gives no window handle")
+        let host = PluginHostHandle(engine: engine, owner: "owner")
+        engine.serving("owner") {
+            check(host.claimFloatingWindow(92) != nil, "fixture: the plugin owns a window")
+            check(!host.claim(transitionExtension: ScriptedTransitions()),
+                  "a plugin already placing a window cannot claim transitions")
+        }
+        host.resign()
+        var events = 0
+        host.windowDecorations.observe { _ in events += 1 }
+        engine.noteDecoration(.hide)
+        check(events == 0 && engine.decorationPorts.isEmpty, "a stopped plugin cannot resume decoration events")
     }
 
     /// Each of the four claims is refused outside a plugin's construction, by one line that
@@ -182,6 +202,23 @@ extension SelfTest {
               "focusing a window of a hidden workspace shows that workspace first")
     }
 
+    /// A plugin adds one layout override: a second is refused, so resign detaches all it added.
+    mutating func aPluginAddsOneLayoutOverride() {
+        let monitor = Self.isolatedDisplay(944, x: 113_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.transitionExtension = nil
+        let host = PluginHostHandle(engine: engine, owner: "double")
+        let first = StaticLayoutPins()
+        let second = StaticLayoutPins()
+        let added = engine.serving("double") { () -> [Bool] in
+            [host.add(layoutOverride: first), host.add(layoutOverride: second)]
+        }
+        check(added == [true, false] && engine.pins.providers.count == 1 && engine.pins.providers.first === first,
+              "a plugin adds one layout override; a second is refused")
+        host.resign()
+        check(engine.pins.providers.isEmpty && host.layoutOverride == nil, "resign detaches the one it added")
+    }
+
     mutating func pluginResignReleasesEveryRegistration() {
         let monitor = Self.isolatedDisplay(943, x: 112_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -246,10 +283,10 @@ extension SelfTest {
             && engine.chords.entry(for: Chord(modifiers: [], keyCode: 57)) == nil
             && engine.optionTaps.request(count: 2) == nil && engine.holds.spec == nil
             && host.layoutOverride == nil && engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil
-            && pins.released == [997_701] && engine.catalog.floatingOwners.isEmpty
+            && pins.released.isEmpty && engine.catalog.floatingOwners.isEmpty
             && engine.decorationPorts.isEmpty
         check(released && owned?.applyFrame(Box()) == false,
-              "resign ends the claims, the chord, the tap, the hold, the override with its pin, the floating claim, the decoration port and the window it answered")
+              "resign ends the claims, the chord, the tap, the hold and the floating claim; the override is detached without forgetting its pin (a daemon stop keeps what the plugin remembers)")
 
         engine.reportDropTarget(nil)
         engine.noteDecoration(.hide)

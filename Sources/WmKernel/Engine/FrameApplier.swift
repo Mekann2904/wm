@@ -46,7 +46,8 @@ package final class FrameApplier {
         // Protected by owning ApplicationWriter.stateLock
         var desiredItem: Item?
         var latestItem: Item?
-        var hasVerify: Bool = false
+        var verifyDeadline: TimeInterval = .nan
+        var inVerifyList: Bool = false
 
         init(id: WindowId, pid: pid_t = 0) {
             self.id = id
@@ -162,15 +163,10 @@ package final class FrameApplier {
             let item: Item
             let deadline: TimeInterval
         }
-        private struct VerifyEntry {
-            let entry: WindowCacheEntry
-            var deadline: TimeInterval
-        }
-
         private var retryCounts: [WindowId: Int] = [:]
         private var pendingRetries: [WindowId: PendingRetry] = [:]
         private var retryWake: AnyObject?
-        private var verifyAt: [WindowId: VerifyEntry] = [:]
+        private var verifyEntries: [WindowCacheEntry] = []
         private var verifyAttempts: [WindowId: Int] = [:]
         private var settling: [WindowId: (frame: Box, since: TimeInterval)] = [:]
         private var verifyWake: AnyObject?
@@ -198,6 +194,15 @@ package final class FrameApplier {
         }
 
         @inline(__always)
+        private func setVerifyDeadlineLocked(_ entry: WindowCacheEntry, _ deadline: TimeInterval) {
+            entry.verifyDeadline = deadline
+            if !entry.inVerifyList {
+                entry.inVerifyList = true
+                verifyEntries.append(entry)
+            }
+        }
+
+        @inline(__always)
         private func queueLandingLocked(_ item: Item) -> PendingRetry? {
             let entry = item.entry
             if let waiting = entry.desiredItem {
@@ -216,9 +221,8 @@ package final class FrameApplier {
             if prevLatest?.frame != item.frame {
                 if !retryCounts.isEmpty { retryCounts[id] = nil }
                 if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
-                if entry.hasVerify {
-                    verifyAt[id] = nil
-                    entry.hasVerify = false
+                if !entry.verifyDeadline.isNaN {
+                    entry.verifyDeadline = .nan
                 }
             }
             return pendingRetries.isEmpty ? nil : pendingRetries.removeValue(forKey: id)
@@ -243,7 +247,11 @@ package final class FrameApplier {
             }
         }
 
-        func enqueueBatch(_ items: [Item]) {
+        func enqueueBatch(_ items: [Item], superseded: inout [Item]) {
+            superseded.removeAll(keepingCapacity: true)
+            if superseded.capacity < items.count {
+                superseded.reserveCapacity(items.count)
+            }
             stateLock.lock()
             guard !stopped else {
                 stateLock.unlock()
@@ -263,6 +271,7 @@ package final class FrameApplier {
                     if waiting.frame == item.frame {
                         item.strengthen(by: waiting)
                     }
+                    superseded.append(waiting)
                 } else {
                     entries.append(entry)
                 }
@@ -270,13 +279,15 @@ package final class FrameApplier {
                 let id = entry.id
                 if hasStreaming { streaming[id] = nil }
                 let prevLatest = entry.latestItem
+                if let prevLatest {
+                    superseded.append(prevLatest)
+                }
                 entry.latestItem = item
                 if prevLatest?.frame != item.frame {
                     if hasRetries { retryCounts[id] = nil }
                     if hasVerifyAttempts { verifyAttempts[id] = nil }
-                    if entry.hasVerify {
-                        verifyAt[id] = nil
-                        entry.hasVerify = false
+                    if !entry.verifyDeadline.isNaN {
+                        entry.verifyDeadline = .nan
                     }
                 }
                 if hasPendingRetries, pendingRetries.removeValue(forKey: id) != nil {
@@ -295,6 +306,7 @@ package final class FrameApplier {
             if shouldSchedule {
                 lane.async(drainWork)
             }
+            superseded.removeAll(keepingCapacity: true)
         }
 
         /// One frame of a glide: the newest frame of the window replaces the one
@@ -386,7 +398,7 @@ package final class FrameApplier {
             stateLock.lock()
             guard entry.desiredItem != nil || entry.latestItem != nil
                 || (!pendingRetries.isEmpty && pendingRetries[id] != nil)
-                || (!verifyAt.isEmpty && verifyAt[id] != nil)
+                || !entry.verifyDeadline.isNaN
                 || (!verifyAttempts.isEmpty && verifyAttempts[id] != nil)
                 || (!settling.isEmpty && settling[id] != nil)
             else {
@@ -397,9 +409,8 @@ package final class FrameApplier {
             entry.latestItem = nil
             if !retryCounts.isEmpty { retryCounts[id] = nil }
             if !pendingRetries.isEmpty { pendingRetries[id] = nil }
-            if entry.hasVerify {
-                verifyAt[id] = nil
-                entry.hasVerify = false
+            if !entry.verifyDeadline.isNaN {
+                entry.verifyDeadline = .nan
             }
             if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
             if !settling.isEmpty { settling[id] = nil }
@@ -423,9 +434,8 @@ package final class FrameApplier {
                 if hasStreaming { streaming[id] = nil }
                 if hasRetries { retryCounts[id] = nil }
                 if hasPendingRetries { pendingRetries[id] = nil }
-                if entry.hasVerify {
-                    verifyAt[id] = nil
-                    entry.hasVerify = false
+                if !entry.verifyDeadline.isNaN {
+                    entry.verifyDeadline = .nan
                 }
                 if hasVerifyAttempts { verifyAttempts[id] = nil }
                 if hasSettling { settling[id] = nil }
@@ -453,8 +463,11 @@ package final class FrameApplier {
             desiredEntries.removeAll()
             streaming.removeAll()
             pendingRetries.removeAll()
-            for verify in verifyAt.values { verify.entry.hasVerify = false }
-            verifyAt.removeAll()
+            for entry in verifyEntries {
+                entry.verifyDeadline = .nan
+                entry.inVerifyList = false
+            }
+            verifyEntries.removeAll()
             verifyAttempts.removeAll()
             cancelWakesLocked()
             stateLock.unlock()
@@ -466,8 +479,11 @@ package final class FrameApplier {
                 stateLock.lock()
                 stopped = true
                 cancelWakesLocked()
-                for verify in verifyAt.values { verify.entry.hasVerify = false }
-            verifyAt.removeAll()
+                for entry in verifyEntries {
+                    entry.verifyDeadline = .nan
+                    entry.inVerifyList = false
+                }
+                verifyEntries.removeAll()
                 verifyAttempts.removeAll()
                 streaming.removeAll()
                 var pending: [WindowId: Item] = [:]
@@ -641,11 +657,10 @@ package final class FrameApplier {
                     stateLock.lock()
                     if wasStreamed {
                         if !settling.isEmpty { settling[id] = nil }
-                        verifyAt[id] = VerifyEntry(
-                            entry: entry,
-                            deadline: clockRef.now() + InteractionLatencyPolicy.frameVerificationDelay
+                        setVerifyDeadlineLocked(
+                            entry,
+                            clockRef.now() + InteractionLatencyPolicy.frameVerificationDelay
                         )
-                        entry.hasVerify = true
                         verifyDirty = true
                     }
                     let current = !stopped && entry.latestItem === item && item.isValid
@@ -713,31 +728,35 @@ package final class FrameApplier {
                 if writtenBatchScratch.capacity < localAppliedWrites.count {
                     writtenBatchScratch.reserveCapacity(localAppliedWrites.count)
                 }
-                batchSucceeded.reserveCapacity(localAppliedWrites.count)
+                let reportSuccesses = owner.wantsSuccessReport
+                if reportSuccesses {
+                    batchSucceeded.reserveCapacity(localAppliedWrites.count)
+                }
                 stateLock.lock()
                 let hasRetries = !retryCounts.isEmpty
                 let hasPendingRetries = !pendingRetries.isEmpty
                 let hasSettling = !settling.isEmpty
+                owner.ticketLock.lock()
                 for applied in localAppliedWrites {
                     let item = applied.item
                     let entry = item.entry
                     let id = entry.id
                     if item.verifiable {
                         if hasSettling { settling[id] = nil }
-                        verifyAt[id] = VerifyEntry(entry: entry, deadline: applied.verifyDeadline)
-                        entry.hasVerify = true
+                        setVerifyDeadlineLocked(entry, applied.verifyDeadline)
                         verifyDirty = true
                     }
-                    let current = !stopped && entry.latestItem === item && item.isValid
+                    let current = !stopped && entry.latestItem === item && item.valid && item.lifetime.valid
                     if current && hasRetries { retryCounts[id] = nil }
                     let stillPending = current && (entry.desiredItem != nil
                         || (hasPendingRetries && pendingRetries[id] != nil))
                     let clear = current && !stillPending
                     writtenBatchScratch.append((item, clear))
-                    if clear {
+                    if clear && reportSuccesses {
                         batchSucceeded.append(item)
                     }
                 }
+                owner.ticketLock.unlock()
                 if verifyDirty {
                     scheduleVerifyWakeLocked()
                 }
@@ -958,32 +977,48 @@ package final class FrameApplier {
         }
 
         private func scheduleVerifyWakeLocked() {
-            guard !stopped, let next = verifyAt.values.min(by: { $0.deadline < $1.deadline })?.deadline else {
+            var minDeadline = Double.infinity
+            var writeIdx = 0
+            for i in 0..<verifyEntries.count {
+                let entry = verifyEntries[i]
+                let d = entry.verifyDeadline
+                if !d.isNaN {
+                    if d < minDeadline { minDeadline = d }
+                    if writeIdx != i { verifyEntries[writeIdx] = entry }
+                    writeIdx += 1
+                } else {
+                    entry.inVerifyList = false
+                }
+            }
+            if writeIdx < verifyEntries.count {
+                verifyEntries.removeSubrange(writeIdx..<verifyEntries.count)
+            }
+            guard !stopped, minDeadline.isFinite else {
                 if let wake = verifyWake { clock.cancel(wake) }
                 verifyWake = nil
                 verifyWakeDeadline = nil
                 return
             }
-            if verifyWake != nil, let current = verifyWakeDeadline, current <= next {
+            if verifyWake != nil, let current = verifyWakeDeadline, current <= minDeadline {
                 return
             }
             if let wake = verifyWake { clock.cancel(wake) }
-            verifyWakeDeadline = next
-            verifyWake = clock.schedule(lane, max(0, next - clock.now())) { [weak self] in
+            verifyWakeDeadline = minDeadline
+            verifyWake = clock.schedule(lane, max(0, minDeadline - clock.now())) { [weak self] in
                 self?.fireDueVerifications()
             }
         }
 
         func deferVerification(_ id: WindowId) {
             stateLock.lock()
-            guard verifyAt[id] != nil || verifyAttempts[id] != nil else {
+            let existing = verifyEntries.first(where: { $0.id == id && !$0.verifyDeadline.isNaN })
+            guard existing != nil || verifyAttempts[id] != nil else {
                 stateLock.unlock()
                 return
             }
             verifyAttempts[id] = nil
-            if var existing = verifyAt[id] {
-                existing.deadline = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
-                verifyAt[id] = existing
+            if let existing {
+                existing.verifyDeadline = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
             }
             verifyWakeDeadline = nil
             scheduleVerifyWakeLocked()
@@ -992,8 +1027,8 @@ package final class FrameApplier {
 
         func acceptVerification(_ id: WindowId) {
             stateLock.lock()
-            if let removed = verifyAt.removeValue(forKey: id) {
-                removed.entry.hasVerify = false
+            for entry in verifyEntries where entry.id == id {
+                entry.verifyDeadline = .nan
             }
             verifyAttempts[id] = nil
             settling[id] = nil
@@ -1011,8 +1046,14 @@ package final class FrameApplier {
         func unsettledVerifications() -> Set<WindowId> {
             stateLock.lock()
             defer { stateLock.unlock() }
-            if verifyAt.isEmpty && verifyAttempts.isEmpty { return [] }
-            return Set(verifyAt.keys).union(verifyAttempts.keys)
+            var result: Set<WindowId> = []
+            for entry in verifyEntries where !entry.verifyDeadline.isNaN {
+                result.insert(entry.id)
+            }
+            if !verifyAttempts.isEmpty {
+                result.formUnion(verifyAttempts.keys)
+            }
+            return result
         }
 
         private func fireDueVerifications() {
@@ -1021,10 +1062,11 @@ package final class FrameApplier {
             verifyWake = nil
             verifyWakeDeadline = nil
             var comparable: [WindowId: Item] = [:]
-            for (id, verify) in verifyAt where verify.deadline <= now {
-                verifyAt[id] = nil
-                let cacheEntry = verify.entry
-                cacheEntry.hasVerify = false
+            for cacheEntry in verifyEntries {
+                let d = cacheEntry.verifyDeadline
+                guard !d.isNaN, d <= now else { continue }
+                cacheEntry.verifyDeadline = .nan
+                let id = cacheEntry.id
                 // A write whose transition ended, or whose window was forgotten, is verified by
                 // the write that follows it; re-arming it here woke the lane 20 times a second
                 // for as long as nothing did.
@@ -1034,11 +1076,7 @@ package final class FrameApplier {
                     continue
                 }
                 guard cacheEntry.desiredItem == nil, pendingRetries[id] == nil else {
-                    verifyAt[id] = VerifyEntry(
-                        entry: cacheEntry,
-                        deadline: now + InteractionLatencyPolicy.frameVerificationDelay
-                    )
-                    cacheEntry.hasVerify = true
+                    cacheEntry.verifyDeadline = now + InteractionLatencyPolicy.frameVerificationDelay
                     continue
                 }
                 comparable[id] = item
@@ -1077,22 +1115,20 @@ package final class FrameApplier {
                             Trace.log("verify settling id=\(id) pid=\(lane.pid)")
                         }
                         settling[id] = (frame: frame, since: settlingSince)
-                        verifyAt[id] = VerifyEntry(
-                            entry: item.entry,
-                            deadline: now + InteractionLatencyPolicy.frameVerificationDelay
+                        setVerifyDeadlineLocked(
+                            item.entry,
+                            now + InteractionLatencyPolicy.frameVerificationDelay
                         )
-                        item.entry.hasVerify = true
                         continue
                     }
                     settling[id] = nil
                     let attempts = (verifyAttempts[id] ?? 0) + 1
                     if attempts <= InteractionLatencyPolicy.frameVerificationRewrites + 1 {
                         verifyAttempts[id] = attempts
-                        verifyAt[id] = VerifyEntry(
-                            entry: item.entry,
-                            deadline: clock.now() + InteractionLatencyPolicy.frameVerificationDelay
+                        setVerifyDeadlineLocked(
+                            item.entry,
+                            clock.now() + InteractionLatencyPolicy.frameVerificationDelay
                         )
-                        item.entry.hasVerify = true
                         mismatches.append((id, item, frame))
                     } else {
                         // The last rewrite was written: the verification of this write is over.
@@ -1147,11 +1183,16 @@ package final class FrameApplier {
 
     private let cacheLock = UnfairLock()
     private let ticketLock = UnfairLock()
-    private var windowCache: [WindowId: WindowCacheEntry] = [:]
+    private let windowCache = FlatWindowMap<WindowCacheEntry>(minimumCapacity: 64)
     private var pendingCount = 0
     private var constraintCount = 0
     private var echoCount = 0
+    // Main-thread scratch buffers for batch coalescing, ticket cancellation, and item release.
+    private var coalesceDepth = 0
+    private var coalescedWrites: [BatchWrite] = []
     private var cancelTicketsScratch: [Item] = []
+    private var supersededScratch: [Item] = []
+    private var batchItemsScratch: [Item] = []
     private let echoDuration: Double = 0.35
 
     /// Where a write, its timeout, a read-back and the application's lane come from.
@@ -1161,11 +1202,25 @@ package final class FrameApplier {
     /// is read and swapped under one lock.
     private let resultLock = UnfairLock()
     private var resultSink: (([WindowRecord], [WindowRecord]) -> Void)?
+    private var needsSuccessReport = true
 
     private func withResultSink<T>(_ access: (inout (([WindowRecord], [WindowRecord]) -> Void)?) -> T) -> T {
         resultLock.lock()
         defer { resultLock.unlock() }
         return access(&resultSink)
+    }
+
+    package func setNeedsSuccessReport(_ needed: Bool) {
+        resultLock.lock()
+        needsSuccessReport = needed
+        resultLock.unlock()
+    }
+
+    private var wantsSuccessReport: Bool {
+        resultLock.lock()
+        let wanted = resultSink != nil && needsSuccessReport
+        resultLock.unlock()
+        return wanted
     }
 
     package var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
@@ -1245,9 +1300,11 @@ package final class FrameApplier {
             return
         }
         let now = CFAbsoluteTimeGetCurrent()
-        for entry in windowCache.values where entry.echoDeadline > 0 && entry.echoDeadline <= now {
-            entry.echoDeadline = 0
-            echoCount -= 1
+        windowCache.forEach { _, entry in
+            if entry.echoDeadline > 0 && entry.echoDeadline <= now {
+                entry.echoDeadline = 0
+                echoCount -= 1
+            }
         }
         cacheLock.unlock()
     }
@@ -1293,6 +1350,7 @@ package final class FrameApplier {
         let echoDeadline = now + echoDuration
         let id = record.windowID
         let item: Item
+        var oldTicketToCancel: Item?
         cacheLock.lock()
         let entry: WindowCacheEntry
         if let existing = windowCache[id] {
@@ -1330,7 +1388,7 @@ package final class FrameApplier {
             forceSize: forceSize, positionFirst: positionFirst, background: background,
             sizeWritten: false, operation: operation, enqueuedAt: now
         )
-        if let oldTicket = entry.ticket { oldTicket.cancel() }
+        oldTicketToCancel = entry.ticket
         entry.ticket = item
         if !entry.pending {
             entry.pending = true
@@ -1339,6 +1397,7 @@ package final class FrameApplier {
         if entry.echoDeadline == 0 { echoCount += 1 }
         entry.echoDeadline = echoDeadline
         cacheLock.unlock()
+        if let oldTicketToCancel { oldTicketToCancel.cancel() }
         writer.enqueue(item, isFresh: true)
     }
 
@@ -1352,7 +1411,36 @@ package final class FrameApplier {
         let background: Bool
     }
 
+    /// Coalesces multiple `enqueueBatch` calls (e.g. active relayout + inactive workspace parking)
+    /// into a single lock acquisition and single lane wake so the worker thread does not contend
+    /// on `cacheLock` while the main thread is still preparing the rest of the mutation.
+    package func withCoalescedBatches<T>(_ body: () throws -> T) rethrows -> T {
+        coalesceDepth += 1
+        defer {
+            coalesceDepth -= 1
+            if coalesceDepth == 0 && !coalescedWrites.isEmpty {
+                var writes: [BatchWrite] = []
+                swap(&writes, &coalescedWrites)
+                enqueueBatchNow(writes)
+                writes.removeAll(keepingCapacity: true)
+                if coalescedWrites.isEmpty {
+                    swap(&writes, &coalescedWrites)
+                }
+            }
+        }
+        return try body()
+    }
+
     func enqueueBatch(_ writes: [BatchWrite]) {
+        guard !writes.isEmpty else { return }
+        if coalesceDepth > 0 {
+            coalescedWrites.append(contentsOf: writes)
+            return
+        }
+        enqueueBatchNow(writes)
+    }
+
+    private func enqueueBatchNow(_ writes: [BatchWrite]) {
         guard !writes.isEmpty else { return }
         if writes.count == 1 {
             let w = writes[0]
@@ -1406,28 +1494,31 @@ package final class FrameApplier {
         lanesLock.unlock()
 
         // 2. Issue tickets, update caches, and stamp echoes under cacheLock.
-        // Cancel superseded tickets in a tight ticketLock critical section so the
-        // worker lane's liveness checks never contend with cache lookups or allocations.
+        // Cancel and release superseded tickets AFTER releasing `cacheLock` so worker
+        // threads never stall behind ticket cancellation or ARC deallocations.
         let now = CFAbsoluteTimeGetCurrent()
         let echoDeadline = now + echoDuration
         var items: [Item] = []
+        swap(&items, &batchItemsScratch)
+        items.removeAll(keepingCapacity: true)
+        if items.capacity < writes.count { items.reserveCapacity(writes.count) }
         var itemWriters: [ApplicationWriter] = []
-        items.reserveCapacity(writes.count)
         if !singlePid { itemWriters.reserveCapacity(writes.count) }
-        cacheLock.lock()
-        var cache: [WindowId: WindowCacheEntry] = [:]
-        swap(&cache, &windowCache)
         var toCancel: [Item] = []
         swap(&toCancel, &cancelTicketsScratch)
         toCancel.removeAll(keepingCapacity: true)
+
+        cacheLock.lock()
+        let cache = windowCache
         let hasConstraints = constraintCount > 0
         for i in 0..<writes.count {
             let w = writes[i]
-            let id = w.record.windowID
+            let record = w.record
+            let id = record.windowID
             let entry: WindowCacheEntry
             if let existing = cache[id] {
                 entry = existing
-                entry.pid = w.record.pid
+                entry.pid = record.pid
                 if hasConstraints, let constraint = entry.constraint {
                     if FrameApplier.verificationMatch(constraint.target, w.frame) {
                         continue
@@ -1442,7 +1533,7 @@ package final class FrameApplier {
                     continue
                 }
             } else {
-                entry = WindowCacheEntry(id: id, pid: w.record.pid)
+                entry = WindowCacheEntry(id: id, pid: record.pid)
                 cache[id] = entry
             }
             let lifetime: WriteTicket
@@ -1453,8 +1544,8 @@ package final class FrameApplier {
                 entry.lifetime = lifetime
             }
             let item = Item(
-                ticketLock: ticketLock, lifetime: lifetime, entry: entry, record: w.record, frame: w.frame,
-                observed: w.record.frame, verifiable: w.verifiable,
+                ticketLock: ticketLock, lifetime: lifetime, entry: entry, record: record, frame: w.frame,
+                observed: record.frame, verifiable: w.verifiable,
                 anchoredRight: w.anchoredRight, forceSize: w.forceSize,
                 positionFirst: w.positionFirst, background: w.background,
                 sizeWritten: false, operation: nil, enqueuedAt: now
@@ -1472,7 +1563,8 @@ package final class FrameApplier {
             items.append(item)
             if !singlePid { itemWriters.append(resolvedWriters[i]) }
         }
-        swap(&cache, &windowCache)
+        cacheLock.unlock()
+
         if !toCancel.isEmpty {
             ticketLock.lock()
             for old in toCancel { old.valid = false }
@@ -1480,12 +1572,16 @@ package final class FrameApplier {
             toCancel.removeAll(keepingCapacity: true)
         }
         swap(&toCancel, &cancelTicketsScratch)
-        cacheLock.unlock()
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else {
+            swap(&items, &batchItemsScratch)
+            return
+        }
 
         // 3. Hand off to ApplicationWriter(s).
+        var superseded: [Item] = []
+        swap(&superseded, &supersededScratch)
         if singlePid {
-            lastWriter.enqueueBatch(items)
+            lastWriter.enqueueBatch(items, superseded: &superseded)
         } else {
             var grouped: [ObjectIdentifier: (ApplicationWriter, [Item])] = [:]
             grouped.reserveCapacity(min(items.count, 8))
@@ -1499,9 +1595,12 @@ package final class FrameApplier {
                 }
             }
             for (_, pair) in grouped {
-                pair.0.enqueueBatch(pair.1)
+                pair.0.enqueueBatch(pair.1, superseded: &superseded)
             }
         }
+        swap(&superseded, &supersededScratch)
+        items.removeAll(keepingCapacity: true)
+        swap(&items, &batchItemsScratch)
     }
 
     /// A glide's frame: written once, newest first, never read back.
@@ -1625,8 +1724,8 @@ package final class FrameApplier {
 
         cacheLock.lock()
         var ids: [WindowId] = []
-        for (id, entry) in windowCache where entry.pid == pid {
-            ids.append(id)
+        windowCache.forEach { id, entry in
+            if entry.pid == pid { ids.append(id) }
         }
         ticketLock.lock()
         for id in ids {
@@ -1856,8 +1955,8 @@ package final class FrameApplier {
         var queued: Set<WindowId> = []
         if pendingCount > 0 {
             queued.reserveCapacity(pendingCount)
-            for (id, entry) in windowCache where entry.pending {
-                queued.insert(id)
+            windowCache.forEach { id, entry in
+                if entry.pending { queued.insert(id) }
             }
         }
         cacheLock.unlock()
@@ -1879,7 +1978,7 @@ package final class FrameApplier {
         guard constraintCount > 0 else { return [:] }
         var result: [WindowId: AcceptedConstraint] = [:]
         result.reserveCapacity(constraintCount)
-        for (id, entry) in windowCache {
+        windowCache.forEach { id, entry in
             if let constraint = entry.constraint {
                 result[id] = constraint
             }

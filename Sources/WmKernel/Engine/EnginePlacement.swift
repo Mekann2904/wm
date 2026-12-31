@@ -30,6 +30,10 @@ extension Engine {
             return
         }
         let monitorID = (tiled ?? floating)?.monitor
+        // A drag of it that is armed would roll it back into a workspace on cancel or refusal.
+        changes.windowRemoved(record.windowID)
+        applier.invalidate(record.windowID)
+        focusController.cancelPendingFocus(windowIDs: [record.windowID])
         removeWindow(id: record.windowID)
         record.tilingMode = .userFloating
         FileHandle.standardError.write(
@@ -47,10 +51,12 @@ extension Engine {
         let id = record.windowID
         guard let location = assignment(of: id) else { return }
         let epoch = contextEpoch(on: location.monitor)
+        let notices = minimizedNotices[id, default: 0]
         platform.isMinimized(record) { [weak self] minimized in
             guard let self,
                 let live = self.catalog.records[id], live === record,
                 let location = self.assignment(of: id), self.contextEpoch(on: location.monitor) == epoch,
+                self.minimizedNotices[id, default: 0] == notices,
                 live.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit
             else { return }
             if minimized {

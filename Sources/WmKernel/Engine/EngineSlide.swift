@@ -37,17 +37,17 @@ extension Engine {
     }
 
     package func slideInFlight(forWindow id: WindowId) -> Bool {
-        guard let record = catalog.records[id], let monitor = spaceMonitor(for: record)?.id else { return false }
+        guard let record = catalog.fastRecords[id], let monitor = spaceMonitor(for: record)?.id else { return false }
         return slideInFlight(on: monitor)
     }
 
     package func inFlightAppliedFrame(_ id: WindowId) -> Box? {
         guard slideInFlight(forWindow: id) else { return nil }
-        return lastApplied[id]
+        return appliedBoxes[id]
     }
 
     package func lastAppliedFrame(_ id: WindowId) -> Box? {
-        lastApplied[id]
+        appliedBoxes[id]
     }
 
     private func supersedePublication(on monitor: MonitorId) {
@@ -294,11 +294,9 @@ extension Engine {
                 if localBatch.capacity < totalWindows + floatingCount {
                     localBatch.reserveCapacity(totalWindows + floatingCount)
                 }
-                let records = catalog.records
-                var localLayoutBoxes: [WindowId: Box] = [:]
-                swap(&localLayoutBoxes, &lastLayoutBoxes)
-                var localApplied: [WindowId: Box] = [:]
-                swap(&localApplied, &lastApplied)
+                let fastRecords = catalog.fastRecords
+                let layoutBoxesLocal = layoutBoxes
+                let appliedLocal = appliedBoxes
                 let parkerLocal = parker
 
                 let prevOrder = lastLayoutBoxOrder[monitor.id]
@@ -334,7 +332,7 @@ extension Engine {
                                     corner: corner
                                 )
                                 : screenBox
-                            if localLayoutBoxes.updateValue(box, forKey: id) != box {
+                            if layoutBoxesLocal.updateValue(box, forKey: id) != box {
                                 boxesChanged = true
                             }
                             if orderMatched {
@@ -349,14 +347,14 @@ extension Engine {
                             }
                             orderIdx += 1
 
-                            if let record = records[id],
+                            if let record = fastRecords[id],
                                 !frameWriteSuppressed(record, context: pubCtx)
                             {
                                 if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
                                     Trace.log("refused write-during-gesture id=\(id) frame=(\(box.x),\(box.y))")
                                 } else {
                                     let frame = record.writableFrame(box)
-                                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                                    let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
                                     let wasParked = parkerLocal.isParked(previous, monitors: monitors)
                                     let anchoredRight = !regionVacant && region.regionWindow(id)
                                     let positionFirst = !parked && !anchoredRight
@@ -382,7 +380,6 @@ extension Engine {
                     }
                     x += colWidth
                 }
-                swap(&localLayoutBoxes, &lastLayoutBoxes)
                 if floatingCount > 0 {
                     appendFloatingWrites(
                         workspace: workspace,
@@ -392,12 +389,11 @@ extension Engine {
                         hasActiveGesture: hasActiveGesture,
                         regionVacant: regionVacant,
                         monitors: monitors,
-                        records: records,
-                        applied: &localApplied,
+                        fastRecords: fastRecords,
+                        applied: appliedLocal,
                         into: &localBatch
                     )
                 }
-                swap(&localApplied, &lastApplied)
                 applier.enqueueBatch(localBatch)
                 localBatch.removeAll(keepingCapacity: true)
                 swap(&localBatch, &batchScratch)
@@ -461,7 +457,7 @@ extension Engine {
                     continue
                 }
                 let frame = record.writableFrame(box)
-                let previous = lastApplied.updateValue(frame, forKey: id) ?? record.frame
+                let previous = appliedBoxes.updateValue(frame, forKey: id) ?? record.frame
                 let parked = hasParked && resolved.parked.contains(id)
                 let wasParked = parker.isParked(previous, monitors: monitors)
                 let anchoredRight = !regionVacant && region.regionWindow(id)

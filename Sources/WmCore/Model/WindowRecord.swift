@@ -39,12 +39,28 @@ public final class WindowRecord {
         case .minimum(let size): return size
         }
     }
+    package struct PublishFlags {
+        package var offScreen: Bool = false
+        package var isNativeFullscreen: Bool = false
+        package var spaceID: Int? = nil
+    }
+
     public package(set) var tilingMode: TilingMode = .tiled
     public package(set) var frame: Box
     public package(set) var frameObservedAt: CFAbsoluteTime
-    public package(set) var offScreen = false
-    public package(set) var isNativeFullscreen = false
-    public package(set) var spaceID: Int?
+    package var publishFlags = PublishFlags()
+    public package(set) var offScreen: Bool {
+        @inline(__always) get { publishFlags.offScreen }
+        @inline(__always) set { publishFlags.offScreen = newValue }
+    }
+    public package(set) var isNativeFullscreen: Bool {
+        @inline(__always) get { publishFlags.isNativeFullscreen }
+        @inline(__always) set { publishFlags.isNativeFullscreen = newValue }
+    }
+    public package(set) var spaceID: Int? {
+        @inline(__always) get { publishFlags.spaceID }
+        @inline(__always) set { publishFlags.spaceID = newValue }
+    }
     public package(set) var writeFailures: Int = 0
     public let createdAt: CFAbsoluteTime
     private var cachedBundleIdentifier: String?
@@ -99,7 +115,11 @@ public final class WindowRecord {
         self.frame = frame
         // The frame is the one read before this init, at the time the caller names.
         self.frameObservedAt = createdAt
-        self.isNativeFullscreen = isNativeFullscreen
+        self.publishFlags = PublishFlags(
+            offScreen: false,
+            isNativeFullscreen: isNativeFullscreen,
+            spaceID: nil
+        )
         self.createdAt = createdAt
         if let bundleIdentifier {
             self.cachedBundleIdentifier = bundleIdentifier

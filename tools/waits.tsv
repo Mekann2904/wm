@@ -12,3 +12,4 @@ tests/RuntimeLatencyMonitor.swift	1	the live sampling loop; the self-test of it 
 tests/grid-off-focus.swift	2	a manual probe under tests/; no step of the verdict runs it
 tests/pan-bleed.swift	1	a manual probe under tests/; no step of the verdict runs it
 tests/ring-drag-capture.swift	3	a manual capture under tests/; no step of the verdict runs it
+tests/Bench.swift	2	a bench: the vsync deadline (usleep, or the run loop when a kernel is pumped) before each sample; --self-test does not run it

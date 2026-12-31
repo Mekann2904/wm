@@ -238,7 +238,7 @@ extension Engine {
             for id in workspace.floating.keys {
                 if hasPinned && pinnedPlacements[id] != nil { continue }
                 if let current = best, id >= current { continue }
-                if let record = catalog.records[id], record.frame.contains(point) {
+                if let record = catalog.fastRecords[id], record.frame.contains(point) {
                     best = id
                 }
             }
@@ -246,7 +246,7 @@ extension Engine {
         if hasPinned {
             for (id, placement) in pinnedPlacements where placement.monitor == monitorID {
                 if let current = best, id >= current { continue }
-                if let record = catalog.records[id], record.frame.contains(point) {
+                if let record = catalog.fastRecords[id], record.frame.contains(point) {
                     best = id
                 }
             }
@@ -464,7 +464,7 @@ extension Engine {
         guard let id = lowestFloatingWindow(at: point, in: workspace, monitorID: monitor.id)
             ?? Engine.window(at: point, boxes: boxes)
         else { return nil }
-        if let box = lastLayoutBoxes[id], parker.isParked(box, monitors: store.monitors) {
+        if let box = layoutBoxes[id], parker.isParked(box, monitors: store.monitors) {
             return nil
         }
         return id

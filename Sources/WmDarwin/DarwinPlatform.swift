@@ -10,6 +10,7 @@ import WmKernel
 package final class DarwinPlatform: PlatformPort {
     package init() {
         _ = Self.frontmostObserver
+        _ = Self.sessionInvalidationObservers
     }
 
     // The scan. `WindowScan.listing` reads the listing's half; the walk below asks each application
@@ -211,10 +212,35 @@ package final class DarwinPlatform: PlatformPort {
         @inline(__always) func unlock() { storage.withUnsafeMutablePointerToElements { os_unfair_lock_unlock($0) } }
     }
 
-    private static let sessionMemoTTLNs: UInt64 = 500_000_000
+    private static let sessionMemoTTLNs: UInt64 = 5_000_000_000
     private static let sessionMemoLock = SessionMemoLock()
     private static var sessionMemo: (atNs: UInt64, blind: Bool)?
     private static var sessionMemoGeneration = 0
+    private static let sessionInvalidationObservers: [NSObjectProtocol] = {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let workspaceNames: [Notification.Name] = [
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+            NSWorkspace.sessionDidResignActiveNotification,
+        ]
+        var tokens: [NSObjectProtocol] = []
+        tokens.reserveCapacity(workspaceNames.count + 2)
+        for name in workspaceNames {
+            tokens.append(workspaceCenter.addObserver(forName: name, object: nil, queue: nil) { _ in
+                DarwinPlatform.invalidateSessionMemo()
+            })
+        }
+        let distributedCenter = DistributedNotificationCenter.default()
+        for raw in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+            tokens.append(distributedCenter.addObserver(forName: Notification.Name(raw), object: nil, queue: nil) { _ in
+                DarwinPlatform.invalidateSessionMemo()
+            })
+        }
+        return tokens
+    }()
 
     package static func invalidateSessionMemo() {
         sessionMemoLock.lock()

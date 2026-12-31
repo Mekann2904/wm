@@ -21,12 +21,12 @@ extension Engine {
         // Asked per window of the workspace: the union of every known window used to be built
         // for each relayout. (Dec 18)
         let listed = catalog.windowServerIDs
-        let records = catalog.records
+        let fastRecords = catalog.fastRecords
         // Without a window-server list every member counts as known, as the union did.
         var hasStale = false
         outer: for column in workspace.state.columns {
             for id in column {
-                if records[id] == nil && !(listed?.contains(id) ?? true) {
+                if fastRecords[id] == nil && !(listed?.contains(id) ?? true) {
                     hasStale = true
                     break outer
                 }
@@ -40,7 +40,7 @@ extension Engine {
         var present: [WindowId] = []
         for column in workspace.state.columns {
             for id in column {
-                if records[id] != nil || (listed?.contains(id) ?? true) {
+                if fastRecords[id] != nil || (listed?.contains(id) ?? true) {
                     present.append(id)
                 } else {
                     stale.append(id)
@@ -52,7 +52,7 @@ extension Engine {
             present,
             policy: modelPolicy(on: monitorID)
         )
-        for id in stale { lastApplied[id] = nil }
+        for id in stale { appliedBoxes.removeValue(forKey: id) }
         if let focused = workspace.state.focused, stale.contains(focused) {
             workspace.state.focused = workspace.state.columns.first?.first
         }
@@ -69,8 +69,6 @@ extension Engine {
     ) {
         guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex) else { return }
         guard !workspace.floating.isEmpty else { return }
-        var localApplied: [WindowId: Box] = [:]
-        swap(&localApplied, &lastApplied)
         appendFloatingWrites(
             workspace: workspace,
             monitor: monitor,
@@ -79,11 +77,10 @@ extension Engine {
             hasActiveGesture: changes.hasActiveDrags,
             regionVacant: region.isRegionVacant,
             monitors: store.monitors,
-            records: catalog.records,
-            applied: &localApplied,
+            fastRecords: catalog.fastRecords,
+            applied: appliedBoxes,
             into: &batch
         )
-        swap(&localApplied, &lastApplied)
     }
 
     func appendFloatingWrites(
@@ -94,8 +91,8 @@ extension Engine {
         hasActiveGesture: Bool,
         regionVacant: Bool,
         monitors: [MonitorInfo],
-        records: [WindowId: WindowRecord],
-        applied: inout [WindowId: Box],
+        fastRecords: FlatWindowMap<WindowRecord>,
+        applied: FlatWindowMap<Box>,
         into batch: inout [FrameApplier.BatchWrite]
     ) {
         let pin = pins.providers.isEmpty ? nil : layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
@@ -103,11 +100,16 @@ extension Engine {
         let hasPinned = !pinnedPlacements.isEmpty
         let workArea = monitor.workArea
         let parkerLocal = parker
-        for (id, savedFrame) in workspace.floating {
+        let floating = workspace.floating
+        let gridOn = workspace.grid.isOn
+        let clampArea = gridOn ? tilingArea(for: monitor) : monitor.frame
+        for (id, savedFrame) in floating {
             if hasPinned && pinnedPlacements[id] != nil { continue }
             if id == pin?.window { continue }
-            guard let record = records[id] else { continue }
-            let landing = floatLanding(savedFrame, of: workspace, on: monitor)
+            guard let record = fastRecords[id] else { continue }
+            let landing = gridOn
+                ? savedFrame.clamped(into: clampArea)
+                : savedFrame.hangingInside(clampArea, strip: Engine.floatingDragStrip)
             if frameWriteSuppressed(record, context: pubCtx) { continue }
             if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
                 Trace.log("refused write-during-gesture id=\(id) frame=(\(landing.x),\(landing.y))")
@@ -156,10 +158,10 @@ extension Engine {
     /// not verified, since a window that is not on the shown Space has no frame to read back
     /// that means anything here.
     func restoreFrame(_ id: WindowId, _ frame: Box) {
-        guard let record = catalog.records[id], !record.isNativeFullscreen else { return }
+        guard let record = catalog.fastRecords[id], !record.isNativeFullscreen else { return }
         if changes.isDragging(id) || changes.isResizing(id) { return }
         let frame = record.writableFrame(frame)
-        lastApplied[id] = frame
+        appliedBoxes[id] = frame
         applier.enqueue(record, frame: frame, verifiable: false)
     }
 
@@ -174,7 +176,7 @@ extension Engine {
         _ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool = false,
         operation: (any TransitionOperation)? = nil, knownParked: Bool? = nil
     ) -> Bool {
-        guard let record = catalog.records[id] else { return false }
+        guard let record = catalog.fastRecords[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
             return false
         }
@@ -183,8 +185,7 @@ extension Engine {
             return false
         }
         let frame = record.writableFrame(frame)
-        let previous = lastApplied[id] ?? record.frame
-        lastApplied[id] = frame
+        let previous = appliedBoxes.updateValue(frame, forKey: id) ?? record.frame
         let parked = knownParked ?? parker.isParked(frame, monitors: store.monitors)
         let wasParked = parker.isParked(previous, monitors: store.monitors)
         let anchoredRight = region.regionWindow(id)
@@ -227,13 +228,13 @@ extension Engine {
     package func dispatchFrame(
         id: WindowId, frame: Box, on monitor: MonitorId, forceSize: Bool = false, operation: (any TransitionOperation)? = nil
     ) -> Bool {
-        guard let record = catalog.records[id] else { return false }
+        guard let record = catalog.fastRecords[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
             return true
         }
         let frame = record.writableFrame(frame)
-        guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
-        lastApplied[id] = frame
+        guard forceSize || Engine.frameIsVisiblyNew(appliedBoxes[id], frame) else { return true }
+        appliedBoxes[id] = frame
         let now = clock()
         if let last = lastGlideFrameAt[monitor], now - last > 0.03 {
             Trace.log("glide frame gap \(Trace.ms(last))")
@@ -389,7 +390,7 @@ extension Engine {
         for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil,
         size: (width: Double, height: Double)? = nil
     ) -> Box {
-        let frame = lastApplied[record.windowID] ?? record.frame
+        let frame = appliedBoxes[record.windowID] ?? record.frame
         let windowSize = record.isFixedSize ? (record.frame.width, record.frame.height) : size ?? (frame.width, frame.height)
         return parker.parkedFrame(
             windowSize: windowSize,
@@ -420,10 +421,9 @@ extension Engine {
         if localBatch.capacity < totalMembers {
             localBatch.reserveCapacity(totalMembers)
         }
-        let records = catalog.records
+        let fastRecords = catalog.fastRecords
         let parkerLocal = parker
-        var localApplied: [WindowId: Box] = [:]
-        swap(&localApplied, &lastApplied)
+        let appliedLocal = appliedBoxes
         var resized: [WindowId] = []
         let trackResized = slidesAnimate && abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
 
@@ -453,14 +453,14 @@ extension Engine {
                     corner: corner
                 )
                 for id in column {
-                    guard let record = records[id] else { continue }
+                    guard let record = fastRecords[id] else { continue }
                     if frameWriteSuppressed(record, context: pubCtx) { continue }
                     if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
                         Trace.log("refused write-during-gesture id=\(id) frame=(\(rawParked.x),\(rawParked.y))")
                         continue
                     }
                     let frame = record.writableFrame(rawParked)
-                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                    let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
                     let wasParked = parkerLocal.isParked(previous, monitors: monitors)
                     let anchoredRight = !regionVacant && region.regionWindow(id)
                     localBatch.append(
@@ -483,16 +483,16 @@ extension Engine {
             let layout = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex).boxes
             for column in columns {
                 for id in column {
-                    guard let record = records[id] else { continue }
+                    guard let record = fastRecords[id] else { continue }
                     if frameWriteSuppressed(record, context: pubCtx) { continue }
                     let baseSize: (Double, Double)
                     if record.isFixedSize {
-                        let base = localApplied[id] ?? record.frame
+                        let base = appliedLocal[id] ?? record.frame
                         baseSize = (base.width, base.height)
                     } else if let box = layout[id] {
                         baseSize = (box.width, box.height)
                     } else {
-                        let base = localApplied[id] ?? record.frame
+                        let base = appliedLocal[id] ?? record.frame
                         baseSize = (base.width, base.height)
                     }
                     let rawFrame = parkerLocal.parkedFrame(
@@ -505,7 +505,7 @@ extension Engine {
                         continue
                     }
                     let frame = record.writableFrame(rawFrame)
-                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                    let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
                     let wasParked = parkerLocal.isParked(previous, monitors: monitors)
                     let anchoredRight = !regionVacant && region.regionWindow(id)
                     localBatch.append(
@@ -528,8 +528,8 @@ extension Engine {
 
         if !workspace.floating.isEmpty {
             for id in Array(workspace.floating.keys) {
-                guard let record = records[id] else { continue }
-                let current = localApplied[id] ?? record.frame
+                guard let record = fastRecords[id] else { continue }
+                let current = appliedLocal[id] ?? record.frame
                 // A pinned free window is written at the pin's frame, not at the one it keeps. Its
                 // stored frame is the one the workspace gives back when the pin ends.
                 if !parkerLocal.isParked(current, monitors: monitors), id != pinned?.pin.window {
@@ -555,7 +555,7 @@ extension Engine {
                     continue
                 }
                 let frame = record.writableFrame(rawFrame)
-                let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
                 let wasParked = parkerLocal.isParked(previous, monitors: monitors)
                 let anchoredRight = !regionVacant && region.regionWindow(id)
                 localBatch.append(
@@ -574,7 +574,6 @@ extension Engine {
                 }
             }
         }
-        swap(&localApplied, &lastApplied)
         applier.enqueueBatch(localBatch)
         localBatch.removeAll(keepingCapacity: true)
         swap(&localBatch, &batchScratch)

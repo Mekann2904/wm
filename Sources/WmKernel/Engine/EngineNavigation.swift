@@ -158,8 +158,8 @@ extension Engine {
         // windows differently each time flickered.
         var entries: [TransitionEntry] = []
         for (id, box) in outgoing.sorted(by: { $0.key < $1.key }) {
-            guard let record = catalog.records[id] else { continue }
-            let from = lastApplied[id] ?? record.frame
+            guard let record = catalog.fastRecords[id] else { continue }
+            let from = appliedBoxes[id] ?? record.frame
             entries.append(
                 TransitionEntry(
                     id: id,
@@ -172,8 +172,8 @@ extension Engine {
             )
         }
         for (id, box) in incoming.sorted(by: { $0.key < $1.key }) {
-            guard let record = catalog.records[id] else { continue }
-            let staged = lastApplied[id] ?? record.frame
+            guard let record = catalog.fastRecords[id] else { continue }
+            let staged = appliedBoxes[id] ?? record.frame
             entries.append(
                 TransitionEntry(
                     id: id,
@@ -186,16 +186,16 @@ extension Engine {
             )
         }
         for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) where outgoing[id] == nil {
-            guard let record = catalog.records[id] else { continue }
-            let from = lastApplied[id] ?? record.frame
+            guard let record = catalog.fastRecords[id] else { continue }
+            let from = appliedBoxes[id] ?? record.frame
             entries.append(
                 TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
         }
         for (id, saved) in incomingWorkspace.floating.sorted(by: { $0.key < $1.key }) where incoming[id] == nil {
-            guard let record = catalog.records[id] else { continue }
+            guard let record = catalog.fastRecords[id] else { continue }
             let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
-            let parked = lastApplied[id] ?? record.frame
+            let parked = appliedBoxes[id] ?? record.frame
             entries.append(TransitionEntry(id: id, from: parked, to: frame))
         }
 
@@ -414,6 +414,8 @@ extension Engine {
                         direction: direction,
                         wheelGap: panStart - panState.lastFlushAt
                     )
+                    // A held key's repeats are the same gesture: the next cross waits again.
+                    if crossed { panState.lastFlushAt = panStart }
                     return commit(crossed ? .applied : .unchanged)
                 }
                 let epsilon = 1e-6
@@ -475,6 +477,7 @@ extension Engine {
                     direction: direction,
                     wheelGap: panStart - panState.lastFlushAt
                 )
+                if crossed { panState.lastFlushAt = panStart }
                 return commit(crossed ? .applied : .unchanged)
             }
             let selectedPage = Model.pageAtViewport(
@@ -658,14 +661,17 @@ extension Engine {
         if let refusal = publicationRefusal(record, to: location.monitor) { return commit(commandOutcome(refusal)) }
         let sourceLocation = location
 
-        guard let targetWorkspace = resolveWorkspace(
+        guard let resolved = resolveWorkspace(
             target: target,
             monitorID: sourceLocation.monitor,
             currentWorkspaceID: sourceContext.workspace.id
-        ), targetWorkspace !== sourceContext.workspace,
-            let targetIndex = store.index(ofWorkspace: targetWorkspace.id, for: sourceLocation.monitor),
-            let destination = workspaceContext(monitorID: sourceLocation.monitor, index: targetIndex)
+        ), resolved !== sourceContext.workspace,
+            let resolvedIndex = store.index(ofWorkspace: resolved.id, for: sourceLocation.monitor),
+            let resolvedDestination = workspaceContext(monitorID: sourceLocation.monitor, index: resolvedIndex)
         else { return commit(.unchanged) }
+        var targetWorkspace = resolved
+        var targetIndex = resolvedIndex
+        var destination = resolvedDestination
         let carried = layoutOverridePin(in: sourceContext)
         let floatingFrame = sourceContext.workspace.floating[focused]
         let frame = floatingFrame ?? lastApplied[focused] ?? record.frame
@@ -675,6 +681,16 @@ extension Engine {
             carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
         }
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
+        // Settling the live publication may have pruned the empty target: it exists again, here.
+        if store.workspace(id: targetWorkspace.id, for: sourceLocation.monitor) == nil,
+            let recreated = store.ensureWorkspace(id: targetWorkspace.id, for: sourceLocation.monitor),
+            let recreatedIndex = store.index(ofWorkspace: recreated.id, for: sourceLocation.monitor),
+            let recreatedDestination = workspaceContext(monitorID: sourceLocation.monitor, index: recreatedIndex)
+        {
+            targetWorkspace = recreated
+            targetIndex = recreatedIndex
+            destination = recreatedDestination
+        }
         removeWindow(id: focused)
         if seat == .column {
             // A window that floated because its grid was off is a column of a workspace whose
@@ -749,26 +765,36 @@ extension Engine {
         guard !suspendedDisplays.contains(id) else { return commit(.refusedSuspended(id)) }
         guard let monitor = store.monitor(with: id) else { return commit(.unchanged) }
         let current = visibleColumns(on: id)
+        let nextCount: Int
         switch target {
         case .count(let count):
-            visibleColumnsByDisplay[monitor.display] = count
+            nextCount = count
         case .next:
-            visibleColumnsByDisplay[monitor.display] = current >= 4 ? 2 : current + 1
+            nextCount = current >= 4 ? 2 : current + 1
         case .previous:
-            visibleColumnsByDisplay[monitor.display] = current <= 2 ? 4 : current - 1
+            nextCount = current <= 2 ? 4 : current - 1
         }
-        let policy = modelPolicy(on: id)
+        setVisibleColumns(nextCount, for: monitor)
+        let policy = LayoutPolicy(visibleColumns: max(nextCount, 1))
         let active = store.activeWorkspaceIndex(for: id)
-        for (index, workspace) in store.workspaces(for: id).enumerated() {
+        let workspaces = store.workspaces(for: id)
+        for (index, workspace) in workspaces.enumerated() {
             pruneGroupsKeepingThePage(workspace, monitor: monitor, index: index, policy: policy)
             if index == active, workspace.state.focused != nil {
                 workspace.state.focused = nil
             }
         }
-        relayout(monitor: monitor, animated: transitionsAnimate)
-        // The workspaces not shown take the new column count now, not on the switch that shows them.
-        // The publication may have pruned an empty one, so the active index is read again.
-        parkInactiveWorkspaces(on: monitor)
+        if workspaces.count > 1 {
+            applier.withCoalescedBatches {
+                relayout(monitor: monitor, animated: transitionsAnimate)
+                // The workspaces not shown take the new column count now, not on the switch that shows them.
+                // The publication may have pruned an empty one, so the active index is read again.
+                parkInactiveWorkspaces(on: monitor)
+            }
+        } else {
+            relayout(monitor: monitor, animated: transitionsAnimate)
+            parkInactiveWorkspaces(on: monitor)
+        }
         return commit(.applied)
     }
 

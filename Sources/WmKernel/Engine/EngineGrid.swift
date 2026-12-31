@@ -171,16 +171,26 @@ extension Engine {
         let newcomers = floats.keys
             .filter { id in
                 guard !keptSet.contains(id) else { return false }
-                let reason = deferred.tilingModeRestores[id] ?? catalog.records[id]?.tilingMode
-                return reason == .gridOffFloating
+                guard let record = catalog.records[id] else {
+                    return deferred.tilingModeRestores[id] == .gridOffFloating
+                }
+                // A class float is a column in no workspace, whatever reason the file stamped on it.
+                guard record.classification == .tiled else { return false }
+                return (deferred.tilingModeRestores[id] ?? record.tilingMode) == .gridOffFloating
             }
             .sorted { left, right in
                 let leftBox = floats[left] ?? Box()
                 let rightBox = floats[right] ?? Box()
-                if abs(leftBox.x - rightBox.x) > 0.5 { return leftBox.x < rightBox.x }
-                if abs(leftBox.y - rightBox.y) > 0.5 { return leftBox.y < rightBox.y }
+                if leftBox.x != rightBox.x { return leftBox.x < rightBox.x }
+                if leftBox.y != rightBox.y { return leftBox.y < rightBox.y }
                 return left < right
             }
+        for id in floats.keys where !keptSet.contains(id) && !newcomers.contains(id) {
+            // It stays a float by its own reason, not by a grid that is on.
+            guard let record = catalog.records[id], record.classification != .tiled else { continue }
+            record.tilingMode = .userFloating
+            deferred.tilingModeRestores[id] = nil
+        }
         var restored = kept
         _ = Model.reconcile(&restored, returning + newcomers, policy: policy)
         let columns = Set(restored.columns.flatMap { $0 })
@@ -286,6 +296,6 @@ extension Engine {
         let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)
         guard pin?.window != id, pin?.solitary != true else { return }
         context.workspace.floating[id] = record.frame
-        lastApplied[id] = record.frame
+        appliedBoxes[id] = record.frame
     }
 }

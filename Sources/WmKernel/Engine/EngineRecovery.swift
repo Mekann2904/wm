@@ -65,6 +65,9 @@ extension Engine {
         if !minimizedConfirmed.isEmpty {
             minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
         }
+        if !offScreenChecked.isEmpty {
+            offScreenChecked = offScreenChecked.filter { catalog.records[$0]?.offScreen == true }
+        }
         if !minimizedNotices.isEmpty {
             minimizedNotices = minimizedNotices.filter { catalog.records[$0.key] != nil }
         }
@@ -74,7 +77,7 @@ extension Engine {
         let minAge = DragGate.minimumAge * 2
         let monitors = store.monitors
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
-        let records = catalog.records
+        let records = catalog.fastRecords
         let pubCtx = makeMonitorPublishContext(for: monitor.id)
         let hasActiveGesture = changes.hasActiveDrags
         let hasSuspended = !suspendedDisplays.isEmpty
@@ -124,7 +127,8 @@ extension Engine {
     }
 
     private func verifyOcclusionSuspects(_ suspects: [(WindowRecord, Int)], monitor: MonitorInfo) {
-        for (record, workspaceIndex) in suspects where !minimizedConfirmed.contains(record.windowID) {
+        for (record, workspaceIndex) in suspects
+        where !minimizedConfirmed.contains(record.windowID) && !offScreenChecked.contains(record.windowID) {
             let id = record.windowID
             let epoch = contextEpoch(on: monitor.id)
             minimizedNotices[id, default: 0] &+= 1
@@ -142,10 +146,10 @@ extension Engine {
                     (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil
                         || self.store.workspaces(for: monitor.id)[workspaceIndex]
                             .state.columns.contains { $0.contains(id) }) else { return }
-                live.offScreen = false
-                Trace.log("occlusion flag cleared id=\(id) owner=\(live.ownerName)")
-                self.applier.invalidate(id)
-                self.applyFrame(id, self.parkFrame(for: live, monitor: monitor), on: monitor.id)
+                // Not minimized, yet off-screen: the application hides it. The flag stays, and if it
+                // is stale the next scan's restored branch clears it; nothing is rewritten here.
+                self.offScreenChecked.insert(id)
+                Trace.log("occlusion flag kept id=\(id) owner=\(live.ownerName)")
             }
         }
     }

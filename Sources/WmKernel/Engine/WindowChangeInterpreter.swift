@@ -140,18 +140,18 @@ package final class WindowChangeInterpreter {
         let read = FrameRead(monitor: monitor)
         frameReads[id] = read
         let observedAt = record.frameObservedAt
-        let target = engine.lastApplied[id]
+        let target = engine.appliedBoxes[id]
         let land: (Box?) -> Void = { [weak engine] bounds in
             guard let engine, engine.changes.frameReads[id] === read else { return }
             let changes = engine.changes
             changes.frameReads[id] = nil
-            guard engine.catalog.records[id] === record else { return }
+            guard engine.catalog.fastRecords[id] === record else { return }
             if let trailing = read.trailingResize {
                 changes.interpret(id: id, resized: trailing)
                 return
             }
             guard engine.belongsToActiveSpace(record), !engine.slideInFlight, let bounds else { return }
-            if record.frameObservedAt != observedAt || engine.lastApplied[id] != target {
+            if record.frameObservedAt != observedAt || engine.appliedBoxes[id] != target {
                 if retryIfStale { changes.interpret(id: id, resized: resized, retryIfStale: false) }
                 return
             }
@@ -226,11 +226,13 @@ package final class WindowChangeInterpreter {
         let previousFrame = record.frame
         record.frame = bounds
         record.frameObservedAt = engine.clock()
-        if let target = engine.lastApplied[id],
+        if let target = engine.appliedBoxes[id],
             abs(record.frame.x - target.x) < 0.5, abs(record.frame.y - target.y) < 0.5,
             abs(record.frame.width - target.width) < 0.5,
             abs(record.frame.height - target.height) < 0.5
         {
+            // A flagged window back on the slot the window manager kept: this event is its exit.
+            if record.isNativeFullscreen { engine.probeNativeFullscreen(id: id) }
             return
         }
         if engine.applier.classifyOwnWriteInFlight(id, observed: record.frame, now: engine.clock()) {
@@ -260,7 +262,7 @@ package final class WindowChangeInterpreter {
             let resizing = WindowChangeInterpreter.isResizeObservation(
                 previous: previousFrame,
                 current: record.frame,
-                appliedTarget: engine.lastApplied[id]
+                appliedTarget: engine.appliedBoxes[id]
             )
             if resizing {
                 if dragArmed.remove(id) != nil {
@@ -676,7 +678,7 @@ package final class WindowChangeInterpreter {
             {
                 context.workspace.floating[id] = record.frame
             }
-            engine.lastApplied[id] = record.frame
+            engine.appliedBoxes[id] = record.frame
             return
         }
 
@@ -688,7 +690,7 @@ package final class WindowChangeInterpreter {
             // go in the park corner does, instead of staying in no column.
             if dragOriginState[id] != nil {
                 rollbackDrag(id)
-            } else if let last = engine.lastApplied[id] {
+            } else if let last = engine.appliedBoxes[id] {
                 engine.applyFrame(id, last)
             }
             return
@@ -700,7 +702,7 @@ package final class WindowChangeInterpreter {
         ) {
             if dragOriginState[id] != nil {
                 rollbackDrag(id)
-            } else if let last = engine.lastApplied[id] {
+            } else if let last = engine.appliedBoxes[id] {
                 engine.applyFrame(id, last)
             }
             return

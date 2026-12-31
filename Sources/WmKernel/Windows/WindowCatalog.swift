@@ -8,6 +8,7 @@ public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:] {
         didSet { cachedIDs = nil }
     }
+    package let fastRecords = FlatWindowMap<WindowRecord>()
     private var cachedIDs: Set<WindowId>?
     private var constrainedCount = 0
     func hasSizeConstraints(in columns: [[WindowId]]) -> Bool {
@@ -173,7 +174,7 @@ public final class WindowCatalog {
         let hasOwnerPIDs = scan.listed != nil && !scan.ownerPIDs.isEmpty
         let hasSeen = !scan.seen.isEmpty
         for id in scan.knownAtScanStart {
-            guard let record = records[id] else { continue }
+            guard let record = fastRecords[id] else { continue }
             managedCount += 1
             if !hasSeen || !scan.seen.contains(id) { missing.append(id) }
             if hasOwnerPIDs, let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
@@ -191,6 +192,7 @@ public final class WindowCatalog {
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
                 guard let record = admitted(record) else { continue }
                 records[record.windowID] = record
+                fastRecords[record.windowID] = record
                 discoveredIDs.insert(record.windowID)
                 if record.minimumSize != nil { constrainedCount += 1 }
                 membershipVersion &+= 1
@@ -201,7 +203,7 @@ public final class WindowCatalog {
         var minimizedAny = false
         var frameChanged = false
         for (id, frame) in scan.frameUpdates {
-            guard let record = records[id], scan.observedAt >= record.frameObservedAt else { continue }
+            guard let record = fastRecords[id], scan.observedAt >= record.frameObservedAt else { continue }
             if record.frame != frame {
                 record.frame = frame
                 frameChanged = true
@@ -253,6 +255,7 @@ public final class WindowCatalog {
             recordsLock.lock()
             for id in toRemove {
                 if let removed = records.removeValue(forKey: id) {
+                    fastRecords.removeValue(forKey: id)
                     if removed.minimumSize != nil { constrainedCount -= 1 }
                     membershipVersion &+= 1
                 }
@@ -280,6 +283,7 @@ public final class WindowCatalog {
         defer { recordsLock.unlock() }
         guard records[record.windowID] == nil, let record = admitted(record) else { return }
         records[record.windowID] = record
+        fastRecords[record.windowID] = record
         changedDuringScan?.insert(record.windowID)
         if record.minimumSize != nil { constrainedCount += 1 }
         membershipVersion &+= 1
@@ -291,6 +295,7 @@ public final class WindowCatalog {
         ignored[id] = nil
         discoveredIDs.remove(id)
         if let removed = records.removeValue(forKey: id) {
+            fastRecords.removeValue(forKey: id)
             if removed.minimumSize != nil { constrainedCount -= 1 }
             membershipVersion &+= 1
         }

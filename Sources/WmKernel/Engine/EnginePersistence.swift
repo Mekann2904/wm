@@ -48,6 +48,11 @@ package final class StateWriter {
         }
     }
 
+    /// Returns when every save queued before the call has finished.
+    package func wait() {
+        queue.sync {}
+    }
+
     @discardableResult
     package func flushNow(_ snapshot: StatePersistence.Snapshot) -> Bool {
         lock.lock()
@@ -336,9 +341,12 @@ extension Engine {
         }
 
         var appliedEntries: [StatePersistence.FrameEntry] = []
-        appliedEntries.reserveCapacity(lastApplied.count)
-        for (id, box) in lastApplied where catalog.records[id] != nil {
-            appliedEntries.append(StatePersistence.FrameEntry(id: id, box: box))
+        appliedEntries.reserveCapacity(appliedBoxes.count)
+        let fastRecords = catalog.fastRecords
+        appliedBoxes.forEach { id, box in
+            if fastRecords[id] != nil {
+                appliedEntries.append(StatePersistence.FrameEntry(id: id, box: box))
+            }
         }
         if appliedEntries.count > 1 { appliedEntries.sort { $0.id < $1.id } }
 
@@ -509,7 +517,13 @@ extension Engine {
         Self.reinstateGraftMarkers(from: saved, in: store, for: saved.monitorID)
         let placements = saved.workspaces.flatMap(\.floating) + saved.pinned
         let context = store.snapshotContext(for: saved.monitorID)
-        spaceContexts[SpaceContextKey(monitor: saved.monitorID, space: space, uuid: saved.displayUUID)] = SpaceContextBox(
+        // The file's runtime id may be stale (a reconnected display has another): the box is keyed
+        // by the display's current id, the one every reader of the key uses.
+        let currentID = saved.displayUUID.flatMap { saved -> MonitorId? in
+            let uuid = UUID(uuidString: saved)?.uuidString
+            return self.store.monitors.first { $0.uuid.flatMap { UUID(uuidString: $0)?.uuidString } == uuid }?.id
+        } ?? saved.monitorID
+        spaceContexts[SpaceContextKey(monitor: currentID, space: space, uuid: saved.displayUUID)] = SpaceContextBox(
             workspaces: context, monitorFrame: frame,
             focusedWindowID: context.workspaces[context.activeIndex].state.focused,
             pinnedPlacements: Dictionary(uniqueKeysWithValues: saved.pinned.map {
@@ -528,6 +542,7 @@ extension Engine {
         focusedWindowID requestedFocus: WindowId?,
         sessionUnavailable: Bool? = nil
     ) -> Set<MonitorId> {
+        guard !spaceContexts.isEmpty else { return [] }
         let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         guard !sessionUnavailable,
             let survivor = store.monitors.first,
@@ -586,8 +601,34 @@ extension Engine {
                 lastApplied[id] = nil
                 applier.invalidate(id)
             }
+            // The box's floating reasons and pins travel with its windows, as they do when the
+            // context is installed or a running display is reclaimed.
+            for (id, disposition) in context.floatingDispositions where graftedIDs.contains(id) {
+                if catalog.records[id] == nil { deferred.floatingRestores[id] = disposition }
+                if let mode = disposition.tilingMode {
+                    if let record = catalog.records[id] { record.tilingMode = mode }
+                    else { deferred.tilingModeRestores[id] = mode }
+                }
+            }
+            func shownOnSurvivor(_ id: WindowId) -> Bool {
+                guard let record = catalog.records[id], !record.offScreen else { return false }
+                return observedWindowMonitor(record)?.id == survivor.id
+            }
+            for (id, placement) in context.pinnedPlacements
+            where pinnedPlacements[id] == nil && shownOnSurvivor(id) {
+                var moved = placement
+                moved.graftedFrom = moved.graftedFrom ?? DisplayIdentity(value: origin)
+                moved.monitor = survivor.id
+                moved.frame = Box(
+                    x: placement.frame.x + dx, y: placement.frame.y + dy,
+                    width: placement.frame.width, height: placement.frame.height
+                ).clamped(into: survivor.frame)
+                pinnedPlacements[id] = moved
+            }
 
-            if let focus = [requestedFocus, context.focusedWindowID]
+            // The live focus wins when it is placed: the file's focus is another display's memory.
+            let placed = requestedFocus.flatMap { assignment(of: $0) != nil ? $0 : nil }
+            if let focus = [placed, placed == nil ? context.focusedWindowID : nil]
                 .compactMap({ $0 }).first(where: { graftedIDs.contains($0) }),
                 let target = workspaces.first(where: { workspace in
                     workspace.state.columns.contains { $0.contains(focus) }
@@ -707,7 +748,7 @@ extension Engine {
         restampDisplaySpaces()
         for entry in snapshot.lastApplied where restoredIDs.contains(entry.id) {
             let offset = restoredOffsets[entry.id] ?? Point()
-            lastApplied[entry.id] = Box(x: entry.box.x + offset.x, y: entry.box.y + offset.y,
+            appliedBoxes[entry.id] = Box(x: entry.box.x + offset.x, y: entry.box.y + offset.y,
                                        width: entry.box.width, height: entry.box.height)
         }
         if let focus = snapshot.focusedWindowID, restoredIDs.contains(focus) { focusedWindowID = focus }
@@ -742,6 +783,7 @@ extension Engine {
 
     public func waitForWrites() {
         applier.flushAndWait()
+        stateWriter.wait()
     }
 
     func restoreMonitor(_ monitor: MonitorInfo) {
@@ -756,7 +798,7 @@ extension Engine {
                 ? workspaces[assignment.index] : nil
             let holder = assigned?.floating[id] != nil
                 ? assigned : workspaces.first { $0.floating[id] != nil }
-            let kept = holder?.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
+            let kept = holder?.floating[id] ?? appliedBoxes[id] ?? catalog.fastRecords[id]?.frame ?? Box()
             let frame = holder.map { floatLanding(kept, of: $0, on: monitor) }
                 ?? kept.clamped(into: area)
             restoreMember(id, frame)

@@ -574,6 +574,42 @@ extension SelfTest {
             "a forced size is written although the cached frame already holds it (writes \(writes.entries.count - landed))"
         )
     }
+    mutating func anEndedTransitionReleasesItsLanding() {
+        enum End { case beforeEnqueue, duringSuccess, duringFailure, beforeRetry }
+        let pid: pid_t = 998_989
+        let record = WindowRecord(
+            windowID: 998_989, pid: pid, ownerName: "transition landing", title: "",
+            classification: .tiled, frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        for end in [End.beforeEnqueue, .duringSuccess, .duringFailure, .beforeRetry] {
+            let clock = ManualLaneClock()
+            let operation = EndedTransitionFixture()
+            let applier = FrameApplier(writer: ScriptedWriter(), applyFrame: { _, _, _, _, _ in
+                if end != .beforeRetry { operation.isLive = false }
+                return end == .duringSuccess
+            }, clock: clock.clock)
+            defer {
+                applier.forget(pid: pid)
+                ApplicationLane.retire(pid: pid)
+            }
+            var successes: [WindowId] = []
+            var failures: [WindowId] = []
+            applier.onWriteResults = { ok, bad in
+                successes += ok.map(\.windowID)
+                failures += bad.map(\.windowID)
+            }
+            if end == .beforeEnqueue { operation.isLive = false }
+            applier.enqueue(record, frame: Box(x: 50, y: 50, width: 400, height: 300), operation: operation)
+            Self.drain(pids: [pid])
+            if end == .beforeRetry { operation.isLive = false }
+            Self.settle(clock, pids: [pid])
+            check(!applier.hasPendingWork && applier.unsettledWrites().queued.isEmpty,
+                  "ended transition releases pending landing: \(end)")
+            check(successes == (end == .duringSuccess ? [record.windowID] : []) && failures.isEmpty,
+                  "only a completed landing reports success: \(end)")
+        }
+    }
+
     mutating func anEndedTransitionDropsItsVerificationAttemptsToo() {
         let pid: pid_t = 998_996
         let ended = EndedTransitionFixture()

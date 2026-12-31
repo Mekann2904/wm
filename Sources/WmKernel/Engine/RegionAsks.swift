@@ -6,14 +6,18 @@ import WmCore
 /// answer never re-enters a pass of the kernel. `owner` is the vacant region until a plugin's
 /// claim installs an owner, and again after the claim ends.
 package final class RegionAsks: RegionExtension {
-    private unowned let engine: Engine
+    private unowned var engine: Engine!
     package private(set) var owner: any RegionExtension
     private var isVacant: Bool
+    package var vacantReservation: RegionReservation?
 
-    init(engine: Engine, owner: any RegionExtension) {
-        self.engine = engine
+    init(owner: any RegionExtension) {
         self.owner = owner
         self.isVacant = owner is VacantRegion
+    }
+
+    func attach(engine: Engine) {
+        self.engine = engine
     }
 
     func install(_ owner: any RegionExtension) {
@@ -47,7 +51,7 @@ package final class RegionAsks: RegionExtension {
     /// The owner's reservation; once the owner resigned, the one of the plan the daemon captured.
     package var regionReservation: RegionReservation? {
         if isVacant {
-            return engine.regionRestoration?.reservation
+            return vacantReservation
         }
         return ask { $0.regionReservation }
     }
@@ -88,6 +92,7 @@ package final class RegionAsks: RegionExtension {
         ask { $0.settle(now: now, changed: changed, locations: locations) }
     }
     package func layoutPublished(on monitor: MonitorInfo) {
+        if isVacant { return }
         ask { $0.layoutPublished(on: monitor) }
     }
     package func settingsChanged() {

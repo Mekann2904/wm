@@ -59,7 +59,12 @@ extension Engine {
                 let frame = Box(x: placement.frame.x + dx, y: placement.frame.y + dy,
                                 width: placement.frame.width, height: placement.frame.height)
                     .clamped(into: pinSurvivor.frame)
-                pinnedPlacements[id] = PinnedPlacement(monitor: pinSurvivor.id, frame: frame)
+                var moved = placement
+                moved.graftedFrom = placement.graftedFrom ?? DisplayIdentity(value: entry.identity)
+                moved.monitor = pinSurvivor.id
+                moved.frame = frame
+                pinnedPlacements[id] = moved
+                catalog.records[id]?.spaceID = oldByIdentity[pinSurvivor.displayIdentity].flatMap { oldSpaces[$0.id] }
                 movedPins.append((id, frame))
             }
         }

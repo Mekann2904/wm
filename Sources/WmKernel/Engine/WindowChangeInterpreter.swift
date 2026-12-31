@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 package final class WindowChangeInterpreter {
-    private unowned let engine: Engine
+    private unowned var engine: Engine!
 
     private var dragArmed: Set<WindowId> = []
     private struct DragOrigin {
@@ -110,7 +110,9 @@ package final class WindowChangeInterpreter {
         reassertTimers[id] = nil
     }
 
-    init(engine: Engine) {
+    init() {}
+
+    func attach(engine: Engine) {
         self.engine = engine
     }
 
@@ -383,7 +385,7 @@ package final class WindowChangeInterpreter {
         for id in self.windowIDs(on: monitor).union(windowIDs) {
             rollbackDrag(id)
             restoreResizeOrigin(id)
-            windowRemoved(id)
+            resetWindowTracking(id)
         }
         engine.clearDropTarget()
         stopTrackingIfIdle()
@@ -431,6 +433,13 @@ package final class WindowChangeInterpreter {
     }
 
     package func windowRemoved(_ id: WindowId) {
+        let wasDragging = dragArmed.contains(id)
+        resetWindowTracking(id)
+        stopTrackingIfIdle()
+        if wasDragging { engine.clearDropTarget() }
+    }
+
+    private func resetWindowTracking(_ id: WindowId) {
         frameReads[id] = nil
         cancelReassert(id)
         dragArmed.remove(id)
@@ -438,7 +447,6 @@ package final class WindowChangeInterpreter {
         dragOriginState[id] = nil
         resizeOriginState[id] = nil
         lastPreviewAt[id] = nil
-        stopTrackingIfIdle()
     }
 
     private func stopTrackingIfIdle() {

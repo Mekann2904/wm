@@ -183,7 +183,13 @@ extension Engine: KernelInbox {
             titleReads[id] = .reading
         }
         platform.title(of: record) { [weak self] title in
-            guard let self, self.catalog.records[id] === record else { return }
+            guard let self else { return }
+            // The record left while the title was read: the number is free, and its next window
+            // reads its own title.
+            guard self.catalog.records[id] === record else {
+                self.titleReads[id] = nil
+                return
+            }
             let queued = self.titleReads[id] == .readingWithQueuedChange
             self.titleReads[id] = nil
             self.applyTitle(title, to: id)
@@ -201,7 +207,7 @@ extension Engine: KernelInbox {
     package func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
         defer { commit(at: .event) }
         if let draft {
-            if let existing = catalog.records[id] {
+            if let existing = catalog.records[id], existing.pid == draft.pid {
                 if regionHolds(id), let title = draft.title, !title.isEmpty {
                     existing.title = title
                     regionTitleKnown(id)
@@ -213,6 +219,9 @@ extension Engine: KernelInbox {
                     return
                 }
             } else {
+                // Another application's window took the number before a scan noticed: the stale
+                // record would be placed and written on the wrong application's lane.
+                if catalog.records[id] != nil { forgetWindow(id) }
                 catalog.register(
                     WindowRecord(
                         windowID: id,

@@ -48,7 +48,10 @@ extension Engine {
 
     package func acceptFocusObservation(_ id: WindowId, request: FocusRequest, reveal: Bool) {
         defer { commit(at: .event) }
-        guard focusRequestIsCurrent(request, on: focusScope(of: id)) else { return }
+        // A window the engine does not hold names no display: the staleness guard would pass and
+        // the focus model would follow a window it cannot show.
+        guard catalog.records[id] != nil,
+            focusRequestIsCurrent(request, on: focusScope(of: id)) else { return }
         acknowledgeFocusReport(id, acknowledgeWorkspace: true, reveal: reveal)
     }
 }

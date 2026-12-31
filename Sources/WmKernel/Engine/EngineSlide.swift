@@ -216,6 +216,206 @@ extension Engine {
         }
     }
 
+    func publishLayout(
+        monitor: MonitorInfo,
+        animated: Bool,
+        snap: Set<WindowId> = [],
+        opening: Set<WindowId> = [],
+        panDirection: Int = 0
+    ) {
+        guard !suspendedDisplays.contains(monitor.id) else { return }
+        if animated && transitionsAnimate && transitionExtension != nil {
+            _ = publishBoxes(
+                monitor: monitor, animated: animated, snap: snap,
+                opening: opening, panDirection: panDirection
+            )
+            return
+        }
+        landCover(on: monitor.id)
+        let index = store.activeWorkspaceIndex(for: monitor.id)
+        let workspaces = store.workspaces(for: monitor.id)
+        let viewportBefore = workspaces.indices.contains(index) ? workspaces[index].state.viewport : 0
+        lastPublishedViewport[monitor.id] = viewportBefore
+        supersedePublication(on: monitor.id)
+        let hadDeferred = !deferred.parks.isEmpty || !deferred.regionClaims.isEmpty || !deferred.adoptions.isEmpty
+        if hadDeferred {
+            parkPending(on: monitor.id)
+            drainPendingAdoptions(on: monitor.id)
+            supersedePublication(on: monitor.id)
+        }
+
+        let currentWorkspaces = hadDeferred ? store.workspaces(for: monitor.id) : workspaces
+        if currentWorkspaces.indices.contains(index) {
+            let workspace = currentWorkspaces[index]
+            let columns = workspace.state.columns
+            if workspace.state.pageGroups.isEmpty, pins.providers.isEmpty, !workspace.overlayRetreat,
+                workspace.grid.isOn, !columns.isEmpty, !catalog.hasSizeConstraints(in: columns)
+            {
+                let visible = visibleColumns(on: monitor.id)
+                Model.pruneGroups(&workspace.state, policy: LayoutPolicy(visibleColumns: visible))
+                let area = tilingArea(for: monitor)
+                #if DEBUG
+                layoutWalks += 1
+                #endif
+                let count = columns.count
+                let pageColumns = min(count, visible)
+                let gap = max(config.innerGap, 0)
+                let gapFraction = area.width > 0 ? gap / area.width : 0
+                let fraction = pageColumns <= 1
+                    ? 1.0
+                    : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+                let colWidth = area.width * fraction
+                let rowGapFraction = area.height > 0 ? max(0, gap / area.height) : 0
+                let contentWidth = Double(count) * colWidth + Double(count - 1) * gap
+                if let page = workspace.state.displayedPage {
+                    for c in 0..<count {
+                        if columns[c].contains(page.anchorWindow) {
+                            workspace.state.viewport = Double(c) * (colWidth + gap)
+                            break
+                        }
+                    }
+                }
+                let viewport = Model.clampViewport(workspace.state.viewport, contentWidth, area.width)
+                workspace.state.viewport = viewport
+
+                let monitors = store.monitors
+                let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
+                let workArea = monitor.workArea
+                let regionVacant = region.isRegionVacant
+                let pubCtx = makeMonitorPublishContext(for: monitor.id)
+                let hasActiveGesture = changes.hasActiveDrags
+                let floatingCount = workspace.floating.count
+                var totalWindows = 0
+                for column in columns { totalWindows += column.count }
+
+                var localBatch: [FrameApplier.BatchWrite] = []
+                swap(&localBatch, &batchScratch)
+                localBatch.removeAll(keepingCapacity: true)
+                if localBatch.capacity < totalWindows + floatingCount {
+                    localBatch.reserveCapacity(totalWindows + floatingCount)
+                }
+                let records = catalog.records
+                var localLayoutBoxes: [WindowId: Box] = [:]
+                swap(&localLayoutBoxes, &lastLayoutBoxes)
+                var localApplied: [WindowId: Box] = [:]
+                swap(&localApplied, &lastApplied)
+                let parkerLocal = parker
+
+                let prevOrder = lastLayoutBoxOrder[monitor.id]
+                let prevOrderCount = prevOrder?.count ?? -1
+                var orderMatched = prevOrderCount == totalWindows
+                var newOrder: [WindowId] = []
+                if !orderMatched {
+                    newOrder.reserveCapacity(totalWindows)
+                }
+                var orderIdx = 0
+                var boxesChanged = false
+
+                var x = 0.0
+                for columnIndex in 0..<count {
+                    if columnIndex > 0 { x += gap }
+                    let column = columns[columnIndex]
+                    let rowCount = column.count
+                    if rowCount > 0 {
+                        let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
+                        let height = area.height * (available / Double(rowCount))
+                        var y = 0.0
+                        for slot in 0..<rowCount {
+                            if slot > 0 { y += gap }
+                            let id = column[slot]
+                            let screenBox = Engine.alignBoxPreservingSize(
+                                Box(x: x + area.x - viewport, y: y + area.y, width: colWidth, height: height)
+                            )
+                            let parked = !screenBox.overlaps(area)
+                            let box = parked
+                                ? parkerLocal.parkedFrame(
+                                    windowSize: (screenBox.width, screenBox.height),
+                                    monitor: monitor,
+                                    corner: corner
+                                )
+                                : screenBox
+                            if localLayoutBoxes.updateValue(box, forKey: id) != box {
+                                boxesChanged = true
+                            }
+                            if orderMatched {
+                                if prevOrder![orderIdx] != id {
+                                    orderMatched = false
+                                    newOrder.reserveCapacity(totalWindows)
+                                    for j in 0..<orderIdx { newOrder.append(prevOrder![j]) }
+                                    newOrder.append(id)
+                                }
+                            } else {
+                                newOrder.append(id)
+                            }
+                            orderIdx += 1
+
+                            if let record = records[id],
+                                !frameWriteSuppressed(record, context: pubCtx)
+                            {
+                                if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
+                                    Trace.log("refused write-during-gesture id=\(id) frame=(\(box.x),\(box.y))")
+                                } else {
+                                    let frame = record.writableFrame(box)
+                                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                                    let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                                    let anchoredRight = !regionVacant && region.regionWindow(id)
+                                    let positionFirst = !parked && !anchoredRight
+                                        && !wasParked
+                                        && FrameApplier.positionBeforeSize(
+                                            reference: previous, target: frame, workArea: workArea
+                                        )
+                                    localBatch.append(
+                                        FrameApplier.BatchWrite(
+                                            record: record,
+                                            frame: frame,
+                                            verifiable: !parked,
+                                            anchoredRight: anchoredRight,
+                                            forceSize: false,
+                                            positionFirst: positionFirst,
+                                            background: parked && wasParked
+                                        )
+                                    )
+                                }
+                            }
+                            y += height
+                        }
+                    }
+                    x += colWidth
+                }
+                swap(&localLayoutBoxes, &lastLayoutBoxes)
+                if floatingCount > 0 {
+                    appendFloatingWrites(
+                        workspace: workspace,
+                        monitor: monitor,
+                        workspaceIndex: index,
+                        pubCtx: pubCtx,
+                        hasActiveGesture: hasActiveGesture,
+                        regionVacant: regionVacant,
+                        monitors: monitors,
+                        records: records,
+                        applied: &localApplied,
+                        into: &localBatch
+                    )
+                }
+                swap(&localApplied, &lastApplied)
+                applier.enqueueBatch(localBatch)
+                localBatch.removeAll(keepingCapacity: true)
+                swap(&localBatch, &batchScratch)
+                notePublishedColumnOrder(
+                    newOrder, orderMatched: orderMatched, boxesChanged: boxesChanged, for: monitor
+                )
+                if !deferred.prunes.isEmpty && deferred.prunes.remove(monitor.id) != nil {
+                    pruneEmptyInactiveWorkspaces(on: monitor.id)
+                }
+                return
+            }
+        }
+        _ = publishBoxes(
+            monitor: monitor, animated: false, snap: snap,
+            opening: opening, panDirection: panDirection
+        )
+    }
+
     package func publishBoxes(
         monitor: MonitorInfo,
         animated: Bool,
@@ -245,20 +445,23 @@ extension Engine {
             let regionVacant = region.isRegionVacant
             let workArea = monitor.workArea
             let monitors = store.monitors
+            let pubCtx = makeMonitorPublishContext(for: monitor.id)
+            let hasActiveGesture = changes.hasActiveDrags
             let workspaces = store.workspaces(for: monitor.id)
             let floatingCount = workspaces.indices.contains(index) ? workspaces[index].floating.count : 0
-            var batch: [FrameApplier.BatchWrite] = []
-            batch.reserveCapacity(boxes.count + floatingCount)
+            batchScratch.removeAll(keepingCapacity: true)
+            if batchScratch.capacity < boxes.count + floatingCount {
+                batchScratch.reserveCapacity(boxes.count + floatingCount)
+            }
             for (id, box) in boxes {
                 guard let record = catalog.records[id] else { continue }
-                if frameWriteSuppressed(record, to: monitor.id) { continue }
-                if changes.isDragging(id) || changes.isResizing(id) {
+                if frameWriteSuppressed(record, context: pubCtx) { continue }
+                if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
                     Trace.log("refused write-during-gesture id=\(id) frame=(\(box.x),\(box.y))")
                     continue
                 }
                 let frame = record.writableFrame(box)
-                let previous = lastApplied[id] ?? record.frame
-                lastApplied[id] = frame
+                let previous = lastApplied.updateValue(frame, forKey: id) ?? record.frame
                 let parked = hasParked && resolved.parked.contains(id)
                 let wasParked = parker.isParked(previous, monitors: monitors)
                 let anchoredRight = !regionVacant && region.regionWindow(id)
@@ -267,7 +470,7 @@ extension Engine {
                     && FrameApplier.positionBeforeSize(
                         reference: previous, target: frame, workArea: workArea
                     )
-                batch.append(
+                batchScratch.append(
                     FrameApplier.BatchWrite(
                         record: record,
                         frame: frame,
@@ -280,9 +483,10 @@ extension Engine {
                 )
             }
             if floatingCount > 0 {
-                appendFloatingWrites(for: monitor, workspaceIndex: index, into: &batch)
+                appendFloatingWrites(for: monitor, workspaceIndex: index, into: &batchScratch)
             }
-            applier.enqueueBatch(batch)
+            applier.enqueueBatch(batchScratch)
+            batchScratch.removeAll(keepingCapacity: true)
             notePublishedBoxes(boxes, for: monitor)
             if deferred.prunes.remove(monitor.id) != nil {
                 pruneEmptyInactiveWorkspaces(on: monitor.id)

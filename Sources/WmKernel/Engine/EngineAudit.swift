@@ -34,7 +34,7 @@ extension Engine {
     }
 
     package func audit() -> AuditReport {
-        var report: AuditReport = []
+        var report = store.audit()
         var tiled = Set<WindowId>()
         var floating = Set<WindowId>()
         let sessionBlind = !pins.providers.isEmpty && platform.sessionIsBlind
@@ -85,7 +85,8 @@ extension Engine {
                 report.append(AuditFinding(.focusedWindowNotMember, window: focused))
             }
         }
-        for window in pinnedPlacements.keys where tiled.contains(window) {
+        for window in pinnedPlacements.keys
+        where tiled.contains(window) || floating.contains(window) {
             report.append(AuditFinding(.pinnedOverlapsTiled, window: window))
         }
         for window in region.regionWindows

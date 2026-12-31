@@ -17,19 +17,16 @@ extension WindowRecord {
 
 extension Engine {
     package func healModel(monitorID: MonitorId, workspaceIndex: Int) {
-        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
-        let workspace = context.workspace
+        guard let workspace = store.workspace(monitorID: monitorID, index: workspaceIndex) else { return }
         // Asked per window of the workspace: the union of every known window used to be built
         // for each relayout. (Dec 18)
         let listed = catalog.windowServerIDs
+        let records = catalog.records
         // Without a window-server list every member counts as known, as the union did.
-        func known(_ id: WindowId) -> Bool {
-            catalog.records[id] != nil || listed?.contains(id) ?? true
-        }
         var hasStale = false
         outer: for column in workspace.state.columns {
             for id in column {
-                if !known(id) {
+                if records[id] == nil && !(listed?.contains(id) ?? true) {
                     hasStale = true
                     break outer
                 }
@@ -37,12 +34,17 @@ extension Engine {
         }
         guard hasStale else { return }
         if platform.sessionIsBlind { return }
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
 
         var stale: [WindowId] = []
         var present: [WindowId] = []
         for column in workspace.state.columns {
             for id in column {
-                if known(id) { present.append(id) } else { stale.append(id) }
+                if records[id] != nil || (listed?.contains(id) ?? true) {
+                    present.append(id)
+                } else {
+                    stale.append(id)
+                }
             }
         }
         _ = Model.reconcile(
@@ -65,30 +67,56 @@ extension Engine {
         workspaceIndex: Int,
         into batch: inout [FrameApplier.BatchWrite]
     ) {
-        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
-        let workspace = context.workspace
+        guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex) else { return }
         guard !workspace.floating.isEmpty else { return }
-        let pin = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
+        var localApplied: [WindowId: Box] = [:]
+        swap(&localApplied, &lastApplied)
+        appendFloatingWrites(
+            workspace: workspace,
+            monitor: monitor,
+            workspaceIndex: workspaceIndex,
+            pubCtx: makeMonitorPublishContext(for: monitor.id),
+            hasActiveGesture: changes.hasActiveDrags,
+            regionVacant: region.isRegionVacant,
+            monitors: store.monitors,
+            records: catalog.records,
+            applied: &localApplied,
+            into: &batch
+        )
+        swap(&localApplied, &lastApplied)
+    }
+
+    func appendFloatingWrites(
+        workspace: Workspace,
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pubCtx: MonitorPublishContext,
+        hasActiveGesture: Bool,
+        regionVacant: Bool,
+        monitors: [MonitorInfo],
+        records: [WindowId: WindowRecord],
+        applied: inout [WindowId: Box],
+        into batch: inout [FrameApplier.BatchWrite]
+    ) {
+        let pin = pins.providers.isEmpty ? nil : layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
         guard pin?.solitary != true else { return }
         let hasPinned = !pinnedPlacements.isEmpty
-        let regionVacant = region.isRegionVacant
         let workArea = monitor.workArea
-        let monitors = store.monitors
+        let parkerLocal = parker
         for (id, savedFrame) in workspace.floating {
             if hasPinned && pinnedPlacements[id] != nil { continue }
             if id == pin?.window { continue }
-            guard let record = catalog.records[id] else { continue }
+            guard let record = records[id] else { continue }
             let landing = floatLanding(savedFrame, of: workspace, on: monitor)
-            if frameWriteSuppressed(record, to: monitor.id) { continue }
-            if changes.isDragging(id) || changes.isResizing(id) {
+            if frameWriteSuppressed(record, context: pubCtx) { continue }
+            if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
                 Trace.log("refused write-during-gesture id=\(id) frame=(\(landing.x),\(landing.y))")
                 continue
             }
             let frame = record.writableFrame(landing)
-            let previous = lastApplied[id] ?? record.frame
-            lastApplied[id] = frame
-            let parked = parker.isParked(frame, monitors: monitors)
-            let wasParked = parker.isParked(previous, monitors: monitors)
+            let previous = applied.updateValue(frame, forKey: id) ?? record.frame
+            let parked = parkerLocal.isParked(frame, monitors: monitors)
+            let wasParked = parkerLocal.isParked(previous, monitors: monitors)
             let anchoredRight = !regionVacant && region.regionWindow(id)
             let positionFirst = !parked && !anchoredRight && !wasParked
                 && FrameApplier.positionBeforeSize(
@@ -109,13 +137,18 @@ extension Engine {
     }
 
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
-        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
-        let workspace = context.workspace
-        guard !workspace.floating.isEmpty else { return }
-        var batch: [FrameApplier.BatchWrite] = []
-        batch.reserveCapacity(workspace.floating.count)
-        appendFloatingWrites(for: monitor, workspaceIndex: workspaceIndex, into: &batch)
-        applier.enqueueBatch(batch)
+        guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex),
+            !workspace.floating.isEmpty else { return }
+        var localBatch: [FrameApplier.BatchWrite] = []
+        swap(&localBatch, &batchScratch)
+        localBatch.removeAll(keepingCapacity: true)
+        if localBatch.capacity < workspace.floating.count {
+            localBatch.reserveCapacity(workspace.floating.count)
+        }
+        appendFloatingWrites(for: monitor, workspaceIndex: workspaceIndex, into: &localBatch)
+        applier.enqueueBatch(localBatch)
+        localBatch.removeAll(keepingCapacity: true)
+        swap(&localBatch, &batchScratch)
     }
 
     /// A shutdown restore writes a window wherever it is, on another Space or minimized: with
@@ -371,47 +404,28 @@ extension Engine {
     /// old size and stretched its snapshot into the new one.
     package func park(monitorID: MonitorId, workspaceIndex: Int) {
         guard let monitor = store.monitor(with: monitorID),
-            let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
-        let workspace = context.workspace
+            let workspace = store.workspace(monitorID: monitorID, index: workspaceIndex) else { return }
         let columns = workspace.state.columns
-        let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex)
+        let pinned = pins.providers.isEmpty ? nil : pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex)
         let monitors = store.monitors
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
         let regionVacant = region.isRegionVacant
+        let pubCtx = makeMonitorPublishContext(for: monitor.id)
+        let hasActiveGesture = changes.hasActiveDrags
         var totalMembers = workspace.floating.count
         for column in columns { totalMembers += column.count }
-        var batch: [FrameApplier.BatchWrite] = []
-        batch.reserveCapacity(totalMembers)
+        var localBatch: [FrameApplier.BatchWrite] = []
+        swap(&localBatch, &batchScratch)
+        localBatch.removeAll(keepingCapacity: true)
+        if localBatch.capacity < totalMembers {
+            localBatch.reserveCapacity(totalMembers)
+        }
+        let records = catalog.records
+        let parkerLocal = parker
+        var localApplied: [WindowId: Box] = [:]
+        swap(&localApplied, &lastApplied)
         var resized: [WindowId] = []
         let trackResized = slidesAnimate && abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
-
-        @inline(__always)
-        func queueParked(_ id: WindowId, record: WindowRecord, frame rawFrame: Box) {
-            if frameWriteSuppressed(record, to: monitor.id) { return }
-            if changes.isDragging(id) || changes.isResizing(id) {
-                Trace.log("refused write-during-gesture id=\(id) frame=(\(rawFrame.x),\(rawFrame.y))")
-                return
-            }
-            let frame = record.writableFrame(rawFrame)
-            let previous = lastApplied[id] ?? record.frame
-            lastApplied[id] = frame
-            let wasParked = parker.isParked(previous, monitors: monitors)
-            let anchoredRight = !regionVacant && region.regionWindow(id)
-            batch.append(
-                FrameApplier.BatchWrite(
-                    record: record,
-                    frame: frame,
-                    verifiable: false,
-                    anchoredRight: anchoredRight,
-                    forceSize: false,
-                    positionFirst: false,
-                    background: wasParked
-                )
-            )
-            if trackResized, previous.width != frame.width || previous.height != frame.height {
-                resized.append(id)
-            }
-        }
 
         if workspace.state.pageGroups.isEmpty, pins.providers.isEmpty, !workspace.overlayRetreat,
             !columns.isEmpty, !catalog.hasSizeConstraints(in: columns)
@@ -433,41 +447,137 @@ extension Engine {
                 guard rowCount > 0 else { continue }
                 let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
                 let rowHeight = max(1, (area.height * (available / Double(rowCount))).rounded())
-                let tileSize = (colWidth, rowHeight)
+                let rawParked = parkerLocal.parkedFrame(
+                    windowSize: (colWidth, rowHeight),
+                    monitor: monitor,
+                    corner: corner
+                )
                 for id in column {
-                    guard let record = catalog.records[id] else { continue }
-                    let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: tileSize)
-                    queueParked(id, record: record, frame: frame)
+                    guard let record = records[id] else { continue }
+                    if frameWriteSuppressed(record, context: pubCtx) { continue }
+                    if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
+                        Trace.log("refused write-during-gesture id=\(id) frame=(\(rawParked.x),\(rawParked.y))")
+                        continue
+                    }
+                    let frame = record.writableFrame(rawParked)
+                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                    let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                    let anchoredRight = !regionVacant && region.regionWindow(id)
+                    localBatch.append(
+                        FrameApplier.BatchWrite(
+                            record: record,
+                            frame: frame,
+                            verifiable: false,
+                            anchoredRight: anchoredRight,
+                            forceSize: false,
+                            positionFirst: false,
+                            background: wasParked
+                        )
+                    )
+                    if trackResized, previous.width != frame.width || previous.height != frame.height {
+                        resized.append(id)
+                    }
                 }
             }
         } else {
             let layout = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex).boxes
             for column in columns {
                 for id in column {
-                    guard let record = catalog.records[id] else { continue }
-                    let size = layout[id].map { ($0.width, $0.height) }
-                    let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: size)
-                    queueParked(id, record: record, frame: frame)
+                    guard let record = records[id] else { continue }
+                    if frameWriteSuppressed(record, context: pubCtx) { continue }
+                    let baseSize: (Double, Double)
+                    if record.isFixedSize {
+                        let base = localApplied[id] ?? record.frame
+                        baseSize = (base.width, base.height)
+                    } else if let box = layout[id] {
+                        baseSize = (box.width, box.height)
+                    } else {
+                        let base = localApplied[id] ?? record.frame
+                        baseSize = (base.width, base.height)
+                    }
+                    let rawFrame = parkerLocal.parkedFrame(
+                        windowSize: baseSize,
+                        monitor: monitor,
+                        corner: corner
+                    )
+                    if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
+                        Trace.log("refused write-during-gesture id=\(id) frame=(\(rawFrame.x),\(rawFrame.y))")
+                        continue
+                    }
+                    let frame = record.writableFrame(rawFrame)
+                    let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                    let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                    let anchoredRight = !regionVacant && region.regionWindow(id)
+                    localBatch.append(
+                        FrameApplier.BatchWrite(
+                            record: record,
+                            frame: frame,
+                            verifiable: false,
+                            anchoredRight: anchoredRight,
+                            forceSize: false,
+                            positionFirst: false,
+                            background: wasParked
+                        )
+                    )
+                    if trackResized, previous.width != frame.width || previous.height != frame.height {
+                        resized.append(id)
+                    }
                 }
             }
         }
 
         if !workspace.floating.isEmpty {
             for id in Array(workspace.floating.keys) {
-                guard let record = catalog.records[id] else { continue }
-                let current = lastApplied[id] ?? record.frame
+                guard let record = records[id] else { continue }
+                let current = localApplied[id] ?? record.frame
                 // A pinned free window is written at the pin's frame, not at the one it keeps. Its
                 // stored frame is the one the workspace gives back when the pin ends.
-                if !parker.isParked(current, monitors: monitors), id != pinned?.pin.window {
+                if !parkerLocal.isParked(current, monitors: monitors), id != pinned?.pin.window {
                     workspace.floating[id] = current
                 }
+                if frameWriteSuppressed(record, context: pubCtx) { continue }
                 let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
-                let floatingSize = landing.map { ($0.width, $0.height) }
-                let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: floatingSize)
-                queueParked(id, record: record, frame: frame)
+                let baseSize: (Double, Double)
+                if record.isFixedSize {
+                    baseSize = (current.width, current.height)
+                } else if let box = landing {
+                    baseSize = (box.width, box.height)
+                } else {
+                    baseSize = (current.width, current.height)
+                }
+                let rawFrame = parkerLocal.parkedFrame(
+                    windowSize: baseSize,
+                    monitor: monitor,
+                    corner: corner
+                )
+                if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) {
+                    Trace.log("refused write-during-gesture id=\(id) frame=(\(rawFrame.x),\(rawFrame.y))")
+                    continue
+                }
+                let frame = record.writableFrame(rawFrame)
+                let previous = localApplied.updateValue(frame, forKey: id) ?? record.frame
+                let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                let anchoredRight = !regionVacant && region.regionWindow(id)
+                localBatch.append(
+                    FrameApplier.BatchWrite(
+                        record: record,
+                        frame: frame,
+                        verifiable: false,
+                        anchoredRight: anchoredRight,
+                        forceSize: false,
+                        positionFirst: false,
+                        background: wasParked
+                    )
+                )
+                if trackResized, previous.width != frame.width || previous.height != frame.height {
+                    resized.append(id)
+                }
             }
         }
-        applier.enqueueBatch(batch)
+        swap(&localApplied, &lastApplied)
+        applier.enqueueBatch(localBatch)
+        localBatch.removeAll(keepingCapacity: true)
+        swap(&localBatch, &batchScratch)
         // The slide's snapshots are keyed by size: a window resized here has none until its
         // workspace's neighbours warm again, and the switch to it would capture the window itself.
         // The warm waits for the resize to be written; a capture of the queued resize reads the

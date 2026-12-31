@@ -63,6 +63,13 @@ extension SelfTest {
             && turned.map { abs($0.slot.x - afterTurn!.x) < 0.01 && abs($0.slot.y - afterTurn!.y) < 0.01 } == true,
             "a drop that turns the page is reported where it will stand, on the display (got reported \(String(describing: turned?.slot)), landed \(String(describing: afterTurn)), columns \(workspace.state.columns), viewport \(workspace.state.viewport), focused \(String(describing: engine.focusedWindowID)))")
 
+        kernel.movePointer(to: kernel.point(at: windows[1]))
+        kernel.drag(windows[0])
+        engine.forgetWindow(windows[2])
+        check(last(reports)?.window == windows[0], "removing an unrelated window keeps the drag preview")
+        engine.forgetWindow(windows[0])
+        check(last(reports) == nil, "removing the dragged window clears its drop indicator")
+
         dropTargetBodiesCannotReenterTheReport()
         aBodyAddedDuringAReportWaitsForTheNext()
     }

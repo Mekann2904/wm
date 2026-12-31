@@ -398,8 +398,6 @@ extension SelfTest {
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
-        let source = engine.store.activeWorkspace(for: b.id)!
-        source.floating[pinned.windowID] = Box(x: b.frame.x + 100, y: 100, width: 300, height: 200)
         engine.pinnedPlacements[pinned.windowID] = Engine.PinnedPlacement(
             monitor: b.id,
             frame: Box(x: b.frame.x + 50, y: 40, width: 300, height: 200)
@@ -407,8 +405,8 @@ extension SelfTest {
         engine.focusedWindowID = nil
 
         _ = engine.updateDisplayContexts(to: [a])
-        check(engine.pinnedPlacements[pinned.windowID]?.monitor == a.id,
-              "unplug translates the pinned placement onto the holder")
+        check(engine.pinnedPlacements[pinned.windowID]?.monitor == a.id && pinned.spaceID == 7,
+              "unplug translates the pinned placement onto the holder's Space")
 
         let returned = MonitorInfo(id: 903, workArea: b.workArea, frame: b.frame, uuid: b.uuid)
         _ = engine.updateDisplayContexts(to: [a, returned])
@@ -421,8 +419,10 @@ extension SelfTest {
         check(placement.map { returned.frame.contains(Point(x: $0.frame.x + $0.frame.width / 2,
                                                            y: $0.frame.y + $0.frame.height / 2)) } == true,
               "the returned placement translates into the returning display's coordinates")
-        check(engine.assignment(of: pinned.windowID)?.monitor == returned.id,
-              "the pinned window's membership returns with the graft")
+        check(engine.assignment(of: pinned.windowID)?.monitor == returned.id && pinned.spaceID == 8,
+              "the pinned window returns to its display's Space without workspace membership")
+        check(engine.lastApplied[pinned.windowID] == placement?.frame,
+              "the pin is written at its returned position")
         engine.focusController.cancelPendingFocus()
     }
 

@@ -98,8 +98,8 @@ extension SelfTest {
             for: monitor.id
         )
         witness(.workspaceIdsNotUnique, duplicateIDs.audit(), &fired)
-        let outOfRange = WorkspaceStore(monitors: [monitor])
-        outOfRange.installContext(
+        let outOfRange = Self.engineFixture(monitors: [monitor])
+        outOfRange.store.installContext(
             WorkspaceStore.MonitorContext(
                 workspaces: [Workspace(id: 1)], activeIndex: 5, nextID: 1),
             for: monitor.id
@@ -114,12 +114,12 @@ extension SelfTest {
         witness(.nextWorkspaceIdBehind, behind.audit(), &fired)
         let duplicateMonitors = WorkspaceStore(monitors: [monitor, monitor])
         witness(.monitorIdsNotUnique, duplicateMonitors.audit(), &fired)
-        let twoOwners = WorkspaceStore(monitors: [monitor])
+        let twoOwners = Self.engineFixture(monitors: [monitor])
         let first = Workspace(id: 1)
         first.state.columns = [[7]]
         let second = Workspace(id: 2)
         second.state.columns = [[8], [7]]
-        twoOwners.installContext(
+        twoOwners.store.installContext(
             WorkspaceStore.MonitorContext(
                 workspaces: [first, second], activeIndex: 0, nextID: 2),
             for: monitor.id
@@ -133,6 +133,10 @@ extension SelfTest {
         pinned.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
         pinned.pinnedPlacements[7] = Engine.PinnedPlacement(
             monitor: monitor.id, frame: Box(x: 0, y: 0, width: 10, height: 10))
+        witness(.pinnedOverlapsTiled, pinned.audit(), &fired)
+        let pinnedWorkspace = pinned.store.activeWorkspace(for: monitor.id)!
+        pinnedWorkspace.state.columns = []
+        pinnedWorkspace.floating[7] = Box(x: 0, y: 0, width: 10, height: 10)
         witness(.pinnedOverlapsTiled, pinned.audit(), &fired)
         let panel = Self.engineFixture(monitors: [monitor])
         panel.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]

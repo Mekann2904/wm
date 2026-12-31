@@ -49,9 +49,11 @@ package final class ApplicationLane {
         )
     }
 
+    static let emptyFlags = DispatchWorkItemFlags()
+
     package func async(_ work: @escaping () -> Void) {
         lifecycleLock.lock()
-        if acceptingWork { dispatchQueue.async(execute: work) }
+        if acceptingWork { dispatchQueue.async(flags: Self.emptyFlags, execute: work) }
         lifecycleLock.unlock()
     }
 
@@ -97,9 +99,9 @@ package struct LaneClock {
 
     /// The system's uptime, each wake armed on its lane.
     package static let lane = LaneClock(
-        now: { ProcessInfo.processInfo.systemUptime },
+        now: { Double(DispatchTime.now().uptimeNanoseconds) * 1e-9 },
         schedule: { lane, delay, fire in
-            let work = DispatchWorkItem(block: fire)
+            let work = DispatchWorkItem(qos: .unspecified, flags: ApplicationLane.emptyFlags, block: fire)
             lane.asyncAfter(deadline: .now() + delay, execute: work)
             return work
         },

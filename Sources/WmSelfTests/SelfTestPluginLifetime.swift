@@ -84,6 +84,7 @@ extension SelfTest {
     mutating func pluginLifetime() {
         pluginClaimWindow()
         pluginClaimFromACallback()
+        aPluginsFocusRequestShowsAHiddenWorkspace()
         pluginResignReleasesEveryRegistration()
         resignHoldsNothingOfThePlugin()
         pluginObservationIsOnePerPlugin()
@@ -159,6 +160,28 @@ extension SelfTest {
     /// layout override with the override's pin, its drop observation, its decoration port and
     /// its floating claim with the window it answered; a stopped host registers nothing, and
     /// the next plugin takes freely.
+    /// A plugin's focus request reaches a window of a hidden workspace as a command would: the
+    /// workspace is shown first, so the keyboard never lands on a window the display does not show.
+    mutating func aPluginsFocusRequestShowsAHiddenWorkspace() {
+        let monitor = Self.isolatedDisplay(943, x: 112_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let shown = Self.isolatedRecord(997_811, on: monitor, space: 0)
+        let hidden = Self.isolatedRecord(997_812, on: monitor, space: 0)
+        for record in [shown, hidden] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state.columns = [[shown.windowID]]
+        let other = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        other.state.columns = [[hidden.windowID]]
+        engine.focusedWindowID = shown.windowID
+        let host = PluginHostHandle(engine: engine, owner: "focus")
+        check(host.requestFocus(hidden.windowID), "the plugin's focus request applies")
+        check(engine.store.activeWorkspace(for: monitor.id) === other && engine.focusedWindowID == hidden.windowID,
+              "focusing a window of a hidden workspace shows that workspace first")
+    }
+
     mutating func pluginResignReleasesEveryRegistration() {
         let monitor = Self.isolatedDisplay(943, x: 112_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

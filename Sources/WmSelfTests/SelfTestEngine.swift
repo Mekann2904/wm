@@ -3364,6 +3364,37 @@ extension SelfTest {
             "drop judging follows the cursor, not the dragged body")
     }
 
+    /// A parked window leaves a one-point strip inside a display without an outer gap. The pointer
+    /// over that strip moves no focus, as a click there selects no window.
+    mutating func followMouseIgnoresParkedWindows() {
+        let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        var config = Config()
+        config.outerGap = 0
+        let engine = Self.isolatedEngine(config: config, monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        let parked: WindowId = 997_801
+        let shown: [WindowId] = [997_802, 997_803]
+        for id in [parked] + shown {
+            engine.catalog.register(Self.isolatedRecord(id, on: a, space: 1))
+        }
+        engine.store.activeWorkspace(for: a.id)!.state.columns = shown.map { [$0] } + [[parked]]
+        engine.focusedWindowID = shown[0]
+        let seen: Set<WindowId> = Set([parked] + shown)
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.relayout(monitor: a, animated: false)
+        let strip = engine.lastLayoutBoxes[parked]!
+        check(strip.x + strip.width == 1 && strip.y == 799, "fixture: the third column is parked at the left edge")
+        _ = engine.focusWindow(at: Point(x: 0, y: 799))
+        check(engine.focusedWindowID == shown[0], "the pointer over a parked window's strip moves no focus")
+    }
+
     mutating func followMouseMemoRebuildRules() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

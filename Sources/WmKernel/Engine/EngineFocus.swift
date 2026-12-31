@@ -221,6 +221,8 @@ extension Engine {
         }
         let boxes = EngineFocusSupport.followMouseBoxes(
             columns: columns, layoutBoxes: lastLayoutBoxes, tilingArea: tilingArea(for: monitor))
+            // A parked window keeps a one-point strip inside a display without an outer gap.
+            .filter { !parker.isParked($0.box, monitors: [monitor]) }
         followMouseMemo = (key, boxes)
         return boxes
     }
@@ -535,16 +537,11 @@ extension Engine {
     }
 
     func selectFocusedPage(monitor: MonitorInfo, workspaceIndex: Int) {
-        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
-        let workspace = context.workspace
-        guard let focused = focusedWindowID,
-            let location = tiledAssignment(of: focused),
-            location.monitor == monitor.id, location.index == workspaceIndex
-        else { return }
-        guard focused != workspace.state.focused else { return }
+        guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex) else { return }
+        guard let focused = focusedWindowID, focused != workspace.state.focused else { return }
+        guard let position = findWindow(focused, in: workspace.state) else { return }
         workspace.state.focused = focused
         if isLayoutPin(focused) { return }
-        guard let position = findWindow(focused, in: workspace.state) else { return }
         let columns = workspace.state.columns
         if workspace.state.pageGroups.isEmpty, !columns.isEmpty, !catalog.hasSizeConstraints(in: columns) {
             let area = tilingArea(for: monitor)

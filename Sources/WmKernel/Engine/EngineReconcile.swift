@@ -80,21 +80,25 @@ extension Engine {
     }
 
     private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
-        guard let workspace = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace else {
+        guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex) else {
             return false
         }
         let workArea = monitor.workArea
         let now = clock()
         let monitors = store.monitors
+        let records = catalog.records
+        let pubCtx = makeMonitorPublishContext(for: monitor.id)
+        let hasActiveGesture = changes.hasActiveDrags
+        let hasSuspended = !suspendedDisplays.isEmpty
 
         var candidates: [(id: WindowId, actual: Box, target: Box, parked: Bool)] = []
 
         @inline(__always)
         func checkBox(id: WindowId, box: Box, parked: Bool) {
-            guard let record = catalog.records[id], !frameWriteSuppressed(record, to: monitor.id),
-                !frameOnSuspendedDisplay(record.frame) else { return }
+            guard let record = records[id], !frameWriteSuppressed(record, context: pubCtx),
+                !(hasSuspended && frameOnSuspendedDisplay(record.frame)) else { return }
             if now - record.createdAt < DragGate.minimumAge * 2 { return }
-            if changes.isDragging(id) || changes.isResizing(id) { return }
+            if hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id)) { return }
             guard box.overlaps(workArea) else { return }
             if parked {
                 if !parker.matchesParkedTarget(record.frame, target: box, monitors: monitors) {

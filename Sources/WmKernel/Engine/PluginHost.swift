@@ -198,7 +198,8 @@ package final class PluginHostHandle: PluginHost {
     }
 
     @discardableResult package func requestFocus(_ window: WindowId) -> Bool {
-        engine.requestFocus(window).didApply
+        // As a command would: a window of a hidden workspace is shown with its workspace first.
+        engine.focusWindow(window).didApply
     }
 
     package func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {

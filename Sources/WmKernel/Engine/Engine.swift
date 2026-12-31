@@ -30,7 +30,9 @@ package final class Engine {
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     package var suspendedDisplays = SuspendedDisplays()
     package let parker = Parker()
-    public internal(set) var config: Config
+    public internal(set) var config: Config {
+        didSet { visibleColumnsCacheRouting = -1 }
+    }
     package var transitionExtension: (any TransitionExtension)?
     /// The machine's pictures: the overview's cards and the desktop picture a plugin asks the host for.
     package let pictures: any PicturePort
@@ -53,7 +55,7 @@ package final class Engine {
             self.raiseFloatersAboveTiled(after: record)
         }
     }
-    package lazy var changes = WindowChangeInterpreter(engine: self)
+    package let changes = WindowChangeInterpreter()
     /// Where a dragged window would land, for the plugins that asked to hear it.
     package let dropTargets = ObserversOf<DropTarget?>()
     /// A body that re-enters the preview path must not report inside its own report.
@@ -64,6 +66,7 @@ package final class Engine {
     package struct PinnedPlacement {
         package var monitor: MonitorId
         package var frame: Box
+        var graftedFrom: DisplayIdentity?
 
         package init(monitor: MonitorId, frame: Box) {
             self.monitor = monitor
@@ -80,7 +83,7 @@ package final class Engine {
     package lazy var regionSource = KernelRegionSource(engine: self)
     /// The kernel's door to the owner of its region; every question passes `ask`. The region
     /// is vacant until a plugin claims it during its construction.
-    package lazy var regionAsks = RegionAsks(engine: self, owner: VacantRegion())
+    package let regionAsks = RegionAsks(owner: VacantRegion())
     /// The region's owner, asked through the door.
     package var region: RegionAsks { regionAsks }
     /// How many answers of the region's owner the kernel is inside.
@@ -115,19 +118,44 @@ package final class Engine {
 
     public internal(set) var overviewOpenMonitorID: MonitorId?
 
-    package var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:]
+    package var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:] {
+        didSet { visibleColumnsCacheRouting = -1 }
+    }
+    private var visibleColumnsCacheRouting = -1
+    private var visibleColumnsCache: [(id: MonitorId, count: Int)] = []
+
     /// The reserved region's width per display: what its owner last set, and what the state file
     /// holds under the names `panelWidthsByDisplay` and `panelWidth` it had before the region
     /// had an owner. The kernel keeps the value and reads none of it: the owner says what a
     /// missing width means.
     package var regionWidthsByDisplay: [DisplayIdentity: Double] = [:]
 
+    private func rebuildVisibleColumnsCache() {
+        visibleColumnsCache.removeAll(keepingCapacity: true)
+        let defaultCount = max(config.visibleColumns, 1)
+        let hasOverrides = !visibleColumnsByDisplay.isEmpty
+        for monitor in store.monitors {
+            let count = hasOverrides
+                ? max(visibleColumnsByDisplay[monitor.display] ?? config.visibleColumns, 1)
+                : defaultCount
+            visibleColumnsCache.append((monitor.id, count))
+        }
+        visibleColumnsCacheRouting = store.workspaceRouting()
+    }
+
     package func visibleColumns(for display: DisplayIdentity?) -> Int {
         max(display.flatMap { visibleColumnsByDisplay[$0] } ?? config.visibleColumns, 1)
     }
 
     package func visibleColumns(on monitor: MonitorId?) -> Int {
-        visibleColumns(for: monitor.flatMap { store.monitor(with: $0)?.display })
+        guard let monitor else { return max(config.visibleColumns, 1) }
+        if visibleColumnsCacheRouting != store.workspaceRouting() {
+            rebuildVisibleColumnsCache()
+        }
+        for entry in visibleColumnsCache {
+            if entry.id == monitor { return entry.count }
+        }
+        return max(config.visibleColumns, 1)
     }
 
     func modelPolicy(for display: DisplayIdentity?) -> LayoutPolicy {
@@ -135,13 +163,13 @@ package final class Engine {
     }
 
     package func modelPolicy(on monitor: MonitorId? = nil) -> LayoutPolicy {
-        modelPolicy(for: monitor.flatMap { store.monitor(with: $0)?.display })
+        LayoutPolicy(visibleColumns: visibleColumns(on: monitor))
     }
 
     package func setDisplayedPage(_ page: DisplayedPage?, on monitor: MonitorId, index: Int) {
-        guard let context = workspaceContext(monitorID: monitor, index: index) else { return }
-        context.workspace.state.displayedPage = page
-        Model.normalizeDisplayedPage(&context.workspace.state, policy: modelPolicy(on: monitor))
+        guard let workspace = store.workspace(monitorID: monitor, index: index) else { return }
+        workspace.state.displayedPage = page
+        Model.normalizeDisplayedPage(&workspace.state, policy: modelPolicy(on: monitor))
     }
 
     func pruneGroupsKeepingThePage(
@@ -169,6 +197,39 @@ package final class Engine {
             return
         }
         guard hadPage, workspace.state.displayedPage == nil else { return }
+        let columns = workspace.state.columns
+        if workspace.state.pageGroups.isEmpty, !columns.isEmpty, !catalog.hasSizeConstraints(in: columns) {
+            let tilingWidth = tilingArea(for: monitor).width
+            let count = columns.count
+            let visible = policy.visibleColumns
+            let pageColumns = min(count, visible)
+            let gap = max(config.innerGap, 0)
+            let gapFraction = tilingWidth > 0 ? gap / tilingWidth : 0
+            let fraction = pageColumns <= 1
+                ? 1.0
+                : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+            let colWidth = tilingWidth * fraction
+            let stride = colWidth + gap
+            let viewport = workspace.state.viewport
+            let epsilon = 1e-6
+            let minEdge = viewport + epsilon
+            let maxEdge = viewport + tilingWidth - epsilon
+            var firstHit = -1
+            var hitCount = 0
+            for c in 0..<count where !columns[c].isEmpty {
+                let cx = Double(c) * stride
+                if cx + colWidth > minEdge && cx < maxEdge {
+                    if hitCount == 0 { firstHit = c }
+                    hitCount += 1
+                }
+            }
+            let page: DisplayedPage? = hitCount >= visible
+                ? DisplayedPage(anchorWindow: columns[firstHit][0], columnCount: visible)
+                : nil
+            workspace.state.displayedPage = page
+            Model.normalizeDisplayedPage(&workspace.state, policy: policy)
+            return
+        }
         setDisplayedPage(
             Model.pageAtViewport(
                 workspace.state,
@@ -236,6 +297,8 @@ package final class Engine {
     package static let followMouseBlockerTTL: CFAbsoluteTime = 0.1
     var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
+    var lastLayoutBoxOrder: [MonitorId: [WindowId]] = [:]
+    var batchScratch: [FrameApplier.BatchWrite] = []
     var observeAppsScratch: [pid_t: [WindowId]] = [:]
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
@@ -254,6 +317,7 @@ package final class Engine {
                 }
                 for id in overlappingMonitors {
                     lastLayoutBoxOwners[id]?.subtract(published)
+                    lastLayoutBoxOrder[id] = nil
                 }
             }
             if let previous {
@@ -262,6 +326,7 @@ package final class Engine {
                 }
             }
             lastLayoutBoxOwners[monitor.id] = published
+            lastLayoutBoxOrder[monitor.id] = nil
         }
         var changed = !sameKeys
         if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
@@ -285,8 +350,49 @@ package final class Engine {
         }
     }
 
+    func notePublishedColumnOrder(
+        _ order: [WindowId],
+        orderMatched: Bool,
+        boxesChanged: Bool,
+        for monitor: MonitorInfo
+    ) {
+        var changed = boxesChanged
+        if !orderMatched {
+            let previous = lastLayoutBoxOwners[monitor.id]
+            let published = Set(order)
+            let sameKeys = previous.map { $0 == published } ?? false
+            if !sameKeys {
+                changed = true
+                if !published.isEmpty {
+                    var overlappingMonitors: [MonitorId] = []
+                    for (id, owned) in lastLayoutBoxOwners where id != monitor.id {
+                        if !owned.isEmpty && !owned.isDisjoint(with: published) {
+                            overlappingMonitors.append(id)
+                        }
+                    }
+                    for id in overlappingMonitors {
+                        lastLayoutBoxOwners[id]?.subtract(published)
+                        lastLayoutBoxOrder[id] = nil
+                    }
+                }
+                if let previous {
+                    for id in previous where !published.contains(id) {
+                        lastLayoutBoxes[id] = nil
+                    }
+                }
+                lastLayoutBoxOwners[monitor.id] = published
+            }
+            lastLayoutBoxOrder[monitor.id] = order
+        }
+        if changed {
+            layoutGeneration &+= 1
+            noteDecoration(.changed)
+        }
+    }
+
     func discardPublishedBoxes(on monitor: MonitorId) {
         for id in lastLayoutBoxOwners.removeValue(forKey: monitor) ?? [] { lastLayoutBoxes[id] = nil }
+        lastLayoutBoxOrder[monitor] = nil
         layoutGeneration &+= 1
         noteDecoration(.changed)
     }
@@ -381,25 +487,35 @@ package final class Engine {
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
         store = WorkspaceStore(monitors: monitors ?? platform.monitors())
+        regionAsks.attach(engine: self)
+        changes.attach(engine: self)
         pictures.arrivals = self
         ports.watch.inbox = self
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
+            let hasGaveUp = !self.gaveUpWrites.isEmpty
+            let hasWarms = !self.snapshotWarms.isEmpty
             var warmed: [WindowId] = []
-            for record in succeeded where self.catalog.records[record.windowID] === record {
+            for record in succeeded {
+                if record.writeFailures == 0 && !hasGaveUp && !hasWarms { continue }
+                let id = record.windowID
+                guard self.catalog.records[id] === record else { continue }
                 record.writeFailures = 0
-                self.gaveUpWrites.remove(record.windowID)
-                if self.snapshotWarms.remove(record.windowID) != nil { warmed.append(record.windowID) }
+                if hasGaveUp { self.gaveUpWrites.remove(id) }
+                if hasWarms, self.snapshotWarms.remove(id) != nil { warmed.append(id) }
             }
-            let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
-            self.gaveUpWrites.formUnion(identified.map(\.windowID))
-            self.snapshotWarms.subtract(identified.map(\.windowID))
             if !warmed.isEmpty, self.slidesAnimate, let transitions = self.transitionExtension {
                 transitions.prewarmSnapshots(of: warmed)
             }
-            guard failed.isEmpty || !self.platform.sessionIsBlind else { return }
-            if !failed.isEmpty { repairAttentionRequired = true }
+            guard !failed.isEmpty else { return }
+            let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
+            for record in identified {
+                self.gaveUpWrites.insert(record.windowID)
+                if hasWarms { self.snapshotWarms.remove(record.windowID) }
+            }
+            guard !self.platform.sessionIsBlind else { return }
+            repairAttentionRequired = true
             for record in identified {
                 record.writeFailures += 1
                 if record.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit {
@@ -502,7 +618,9 @@ package final class Engine {
 
     /// From the last `captureRegionRestoration()`; nil while nobody asked, and then the owner
     /// is asked as the restore runs.
-    var regionRestoration: RegionRestoration?
+    var regionRestoration: RegionRestoration? {
+        didSet { regionAsks.vacantReservation = regionRestoration?.reservation }
+    }
 
     /// Asks the owner of the region what its windows take when the daemon stops. The daemon
     /// asks before it stops the plugins; `shutdownRestore()` restores from the answer.
@@ -584,9 +702,9 @@ package final class Engine {
 
     func isOverlayRetreatActive(for id: WindowId, locations: WindowLocations? = nil) -> Bool {
         guard let location = assignment(of: id, in: locations),
-            let context = workspaceContext(monitorID: location.monitor, index: location.index)
+            let workspace = store.workspace(monitorID: location.monitor, index: location.index)
         else { return false }
-        return context.workspace.overlayRetreat
+        return workspace.overlayRetreat
     }
 
     public func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
@@ -726,10 +844,9 @@ package final class Engine {
         workspaceIndex: Int,
         pinViewport: Bool = false
     ) -> ResolvedTargets {
-        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else {
+        guard let workspace = store.workspace(monitorID: monitor.id, index: workspaceIndex) else {
             return ResolvedTargets(boxes: [:], parked: [])
         }
-        let workspace = context.workspace
         Model.pruneGroups(&workspace.state, policy: modelPolicy(on: monitor.id))
         let area = tilingArea(for: monitor)
         var result: [WindowId: Box] = [:]
@@ -919,7 +1036,7 @@ package final class Engine {
             workspaceIndex: workspaceIndex,
             pinViewport: pinViewport
         )
-        let viewport = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace.state.viewport ?? 0
+        let viewport = store.workspace(monitorID: monitor.id, index: workspaceIndex)?.state.viewport ?? 0
         return DropPlanContext(
             targets: resolved.boxes
                 .filter { !resolved.parked.contains($0.key) }
@@ -959,7 +1076,7 @@ package final class Engine {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
-        _ = publishBoxes(monitor: monitor, animated: animated, snap: snap, opening: opening)
+        publishLayout(monitor: monitor, animated: animated, snap: snap, opening: opening)
         region.layoutPublished(on: monitor)
         raiseReservedRegionAboveSolitaryPin()
     }

@@ -1196,6 +1196,18 @@ extension SelfTest {
         let shown = Box(x: 3040, y: 1440, width: 800, height: 700)
         check(!parker.isParked(shown, monitors: [tall, short]),
               "a window in the lower part of a taller display beside a shorter one is not parked")
+        check(parker.parkedMonitor(of: shown, monitors: [tall, short]) == nil,
+              "a visible window must not be attributed to the shorter display's parking corner")
+        let below = MonitorInfo(id: 6, workArea: Box(x: 3040, y: 2160, width: 800, height: 700),
+                                frame: Box(x: 3040, y: 2160, width: 800, height: 700))
+        let aboveGap = parker.parkedFrame(windowSize: (800, 700), monitor: short)
+        check(parker.isParked(aboveGap, monitors: [short, below]),
+              "a display entirely below the parked frame cannot show it")
+        let spill = parker.parkedFrame(windowSize: (800, 900), monitor: short)
+        check(!parker.isParked(spill, monitors: [short, below]),
+              "a frame reaching the lower display is visible without a known parking target")
+        check(parker.matchesParkedTarget(spill, target: spill, monitors: [short, below]),
+              "a known parking target still matches when it spills onto another display")
         let parked = parker.parkedFrame(windowSize: (800, 700), monitor: short,
                                         corner: ParkCorner.parkingCorner(for: short, monitors: [tall, short]))
         check(parker.isParked(parked, monitors: [tall, short]),

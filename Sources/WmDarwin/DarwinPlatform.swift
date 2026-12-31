@@ -8,7 +8,9 @@ import WmKernel
 
 /// The machine's answers to `PlatformPort`: what `AXKernel`, `SpaceSight` and AppKit read, in one place.
 package final class DarwinPlatform: PlatformPort {
-    package init() {}
+    package init() {
+        _ = Self.frontmostObserver
+    }
 
     // The scan. `WindowScan.listing` reads the listing's half; the walk below asks each application
     // whose windows are new, on the caller's thread, and remembers what it could not resolve yet.
@@ -262,6 +264,8 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     private static let frontmostLock = SessionMemoLock()
+    private static let frontmostObserver: NSKeyValueObservation =
+        NSWorkspace.shared.observe(\.frontmostApplication, options: [.initial]) { _, _ in }
     private static weak var cachedFrontmostApp: NSRunningApplication?
     private static var cachedFrontmostPID: pid_t = 0
 

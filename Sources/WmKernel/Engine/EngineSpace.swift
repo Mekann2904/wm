@@ -266,6 +266,7 @@ extension Engine {
             }
         }
         retagGraftedWorkspacesToKnownSpaces()
+        reclaimPinnedPlacements()
         for id in suspendedDisplays.subtracting(previousSuspended).subtracting(changedIDs) {
             closeContextWork(on: id, windowIDs: contextWindowIDs(on: id, space: spaceOfDisplay[id] ?? -1))
         }
@@ -428,7 +429,10 @@ extension Engine {
         pinnedPlacements = pinnedPlacements.filter { $0.value.monitor != monitor }
         for (id, placement) in box?.pinnedPlacements ?? [:] {
             if !occupied.contains(id), catalog.records[id].map({ windowBelongsToContext($0, on: monitor) }) ?? true {
-                pinnedPlacements[id] = PinnedPlacement(monitor: monitor, frame: translated(placement.frame))
+                var restored = placement
+                restored.monitor = monitor
+                restored.frame = translated(placement.frame)
+                pinnedPlacements[id] = restored
             }
         }
         region.contextInstalled(box?.region, on: monitor) { id in
@@ -440,6 +444,23 @@ extension Engine {
         focusedWindowID = survivingFocus ?? box?.focusedWindowID.flatMap { id in
             guard let record = catalog.records[id], windowBelongsToContext(record, on: monitor) else { return nil }
             return id
+        }
+    }
+
+    private func reclaimPinnedPlacements() {
+        for (id, placement) in pinnedPlacements {
+            guard let origin = placement.graftedFrom,
+                let monitor = store.monitors.first(where: { $0.display == origin }),
+                let holder = store.monitor(with: placement.monitor),
+                let space = spaceOfDisplay[monitor.id], !suspendedDisplays.contains(monitor.id)
+            else { continue }
+            var frame = placement.frame
+            frame.x += monitor.frame.x - holder.frame.x
+            frame.y += monitor.frame.y - holder.frame.y
+            frame = frame.clamped(into: monitor.frame)
+            pinnedPlacements[id] = PinnedPlacement(monitor: monitor.id, frame: frame)
+            catalog.records[id]?.spaceID = space
+            writeFrame(id, frame, on: monitor.id)
         }
     }
 
@@ -863,6 +884,56 @@ extension Engine {
 
     package func frameWriteSuppressed(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
         record.offScreen || record.isNativeFullscreen || !canPublish(record, to: monitor)
+    }
+
+    struct MonitorPublishContext {
+        let monitorID: MonitorId
+        let displaySpace: Int?
+        let displaySpaceVisible: Bool
+        let hasHibernated: Bool
+        let suspended: Bool
+    }
+
+    func makeMonitorPublishContext(for monitorID: MonitorId) -> MonitorPublishContext {
+        let suspended = suspendedDisplays.contains(monitorID)
+        let displaySpace = spaceOfDisplay[monitorID]
+        let displaySpaceVisible: Bool
+        if let ds = displaySpace {
+            if !visibleSpaceIDs.isEmpty {
+                displaySpaceVisible = visibleSpaceIDs.contains(ds)
+            } else {
+                displaySpaceVisible = activeSpaceID.map { ds == $0 } ?? true
+            }
+        } else {
+            displaySpaceVisible = true
+        }
+        return MonitorPublishContext(
+            monitorID: monitorID,
+            displaySpace: displaySpace,
+            displaySpaceVisible: displaySpaceVisible,
+            hasHibernated: !hibernatedWindowIDs.isEmpty,
+            suspended: suspended
+        )
+    }
+
+    @inline(__always)
+    func frameWriteSuppressed(_ record: WindowRecord, context: MonitorPublishContext) -> Bool {
+        if record.offScreen || record.isNativeFullscreen || context.suspended { return true }
+        if let space = record.spaceID {
+            if let displaySpace = context.displaySpace {
+                if space != displaySpace || !context.displaySpaceVisible { return true }
+            } else {
+                if !visibleSpaceIDs.isEmpty, !visibleSpaceIDs.contains(space) { return true }
+                if let active = activeSpaceID, space != active { return true }
+            }
+        }
+        if context.hasHibernated, hibernatedWindowIDs.contains(record.windowID),
+            assignment(of: record.windowID) == nil,
+            !(!region.isRegionVacant && region.regionWindow(record.windowID))
+        {
+            return true
+        }
+        return false
     }
 
     func observedWindowMonitor(_ record: WindowRecord) -> MonitorInfo? {

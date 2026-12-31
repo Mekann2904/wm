@@ -74,20 +74,24 @@ extension Engine {
         let minAge = DragGate.minimumAge * 2
         let monitors = store.monitors
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
+        let records = catalog.records
+        let pubCtx = makeMonitorPublishContext(for: monitor.id)
+        let hasActiveGesture = changes.hasActiveDrags
+        let hasSuspended = !suspendedDisplays.isEmpty
         var rawSuspects: [(WindowRecord, Int)] = []
         var rawUnparked: [(WindowRecord, Box)] = []
 
         @inline(__always)
         func checkMember(_ id: WindowId, workspaceIndex: Int) {
-            guard let record = catalog.records[id],
-                !changes.isDragging(id), !changes.isResizing(id),
+            guard let record = records[id],
+                !(hasActiveGesture && (changes.isDragging(id) || changes.isResizing(id))),
                 now - record.createdAt >= minAge,
-                !frameOnSuspendedDisplay(record.frame) else { return }
+                !(hasSuspended && frameOnSuspendedDisplay(record.frame)) else { return }
             if record.offScreen {
                 rawSuspects.append((record, workspaceIndex))
                 return
             }
-            guard canPublish(record, to: monitor.id) else { return }
+            guard !frameWriteSuppressed(record, context: pubCtx) else { return }
             let target = parkFrame(for: record, monitor: monitor, corner: corner)
             guard !parker.matchesParkedTarget(
                 record.frame, target: target, monitors: monitors

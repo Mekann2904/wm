@@ -74,6 +74,14 @@ public final class WorkspaceStore {
         return entries[i].workspaces
     }
 
+    @inline(__always)
+    package func workspace(monitorID: MonitorId, index: Int) -> Workspace? {
+        guard let i = entryIndex(for: monitorID) else { return nil }
+        let list = entries[i].workspaces
+        guard index >= 0 && index < list.count else { return nil }
+        return list[index]
+    }
+
     public func activeWorkspaceIndex(for monitor: MonitorId) -> Int {
         guard let i = entryIndex(for: monitor) else { return 0 }
         return entries[i].activeIndex

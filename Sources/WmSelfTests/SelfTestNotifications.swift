@@ -194,6 +194,41 @@ extension SelfTest {
         }
     }
 
+    /// A number the catalog drops without a successor must not leave its title read pending, and a
+    /// window another application opens under a stale record's number must not adopt that record.
+    mutating func replacedRecordsDoNotBlockLaterWindows() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let id = WindowId(993_948)
+        engine.catalog.register(Self.isolatedRecord(id, on: monitor, space: 7, pid: 993_010))
+        var reads = 0
+        Self.scriptedPlatform(of: engine).title = { _ in reads += 1; return "read" }
+        engine.tell(.titleChanged(id))
+        engine.catalog.forget(id)
+        ApplicationLane.of(pid: 993_010).sync {}
+        Self.drainMainQueue()
+        check(engine.titleReads[id] == nil, "a title read whose record left ends with it")
+        let successor = Self.isolatedRecord(id, on: monitor, space: 7, pid: 993_010)
+        engine.catalog.register(successor)
+        engine.tell(.titleChanged(id))
+        ApplicationLane.of(pid: 993_010).sync {}
+        Self.drainMainQueue()
+        check(successor.title == "read" && engine.titleReads[id] == nil,
+              "the next window of that number reads its own title")
+
+        let reused = WindowId(993_949)
+        let stale = Self.isolatedRecord(reused, on: monitor, space: 7, pid: 993_020)
+        stale.offScreen = false
+        engine.catalog.register(stale)
+        engine.windowCreated(reused, draft: NewWindowDraft(
+            windowID: reused, pid: 993_021, ownerName: "New owner", title: "", classification: .tiled,
+            frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)))
+        check(engine.catalog.records[reused]?.pid == 993_021,
+              "a window another application opens under a stale number replaces that record")
+    }
+
     mutating func frameNotificationsDoNotBlockInput() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])
@@ -353,6 +388,13 @@ extension SelfTest {
         engine.fullReconcile()
         land()
         check(engine.focusedWindowID == nil, "a window the engine does not hold is not adopted")
+
+        engine.focusedWindowID = 55
+        platform.focusedWindow = { _ in 56 }
+        engine.tell(.appActivated(996_001))
+        land()
+        check(engine.focusedWindowID == 55 && engine.catalog.records[56] == nil,
+              "an application that names a window the engine does not hold leaves the focus model alone")
 
         platform.focusedWindow = { _ in 55 }
         engine.tell(.appActivated(996_001))

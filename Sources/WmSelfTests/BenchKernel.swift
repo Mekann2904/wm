@@ -211,13 +211,13 @@ public final class BenchKernel {
     }
 
     /// Switches visible columns on `monitorID` synchronously for layout/overview benchmarks.
-    package func setColumns(_ count: Int, monitorID: MonitorId) {
+    public func setColumns(_ count: Int, monitorID: MonitorId) {
         _ = engine.setColumns(.count(count), monitorID: monitorID)
     }
 
     /// Seeds every window in `all` with a thumbnail-format BGRA image inside `DarwinPictures`
     /// so live-overview benchmarks exercise the real capture + panel paths without ScreenCaptureKit.
-    package func seedOverviewPictures(width: Int, height: Int) {
+    public func seedOverviewPictures(width: Int, height: Int) {
         guard let darwin = engine.pictures as? DarwinPictures else { return }
         let raw = SelfTest.plainImage(width: width, height: height)
         let formatted = DarwinPictures.downscale(raw, toWidth: width, height: height)
@@ -226,7 +226,7 @@ public final class BenchKernel {
 
     /// Stores a freshly sized BGRA image into `id`'s capture and delivers `pictureArrived(id)`
     /// through the real kernel -> overview arrival path.
-    package func deliverOverviewFrame(_ id: WindowId, image: CGImage) {
+    public func deliverOverviewFrame(_ id: WindowId, image: CGImage) {
         guard let darwin = engine.pictures as? DarwinPictures,
             let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
         else { return }
@@ -236,14 +236,14 @@ public final class BenchKernel {
 
     /// Allocates a reusable 32BGRA `CVPixelBuffer` for live-overview benchmarks so repeated
     /// frame deliveries do not include test-fixture buffer allocation overhead.
-    package static func makeOverviewPixelBuffer(width: Int, height: Int, fill: UInt8 = 160) -> CVPixelBuffer {
+    public static func makeOverviewPixelBuffer(width: Int, height: Int, fill: UInt8 = 160) -> CVPixelBuffer {
         SelfTest.pixelFrame(width: width, height: height, fill: fill, rowAlignment: 64)
     }
 
     /// Stores a pre-allocated `CVPixelBuffer` into `id`'s `WindowCapture` and delivers
     /// `imageArrived(id)` through the real kernel -> overview arrival path.
     @discardableResult
-    package func deliverOverviewPixelBuffer(_ id: WindowId, buffer: CVPixelBuffer) -> (width: Int, height: Int)? {
+    public func deliverOverviewPixelBuffer(_ id: WindowId, buffer: CVPixelBuffer) -> (width: Int, height: Int)? {
         guard let darwin = engine.pictures as? DarwinPictures,
             let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
         else { return nil }
@@ -256,7 +256,7 @@ public final class BenchKernel {
     /// into `id`'s `WindowCapture` and delivers `imageArrived(id)` through the real kernel ->
     /// overview path. Returns the capture's stored `(width, height)` after delivery.
     @discardableResult
-    package func deliverOverviewPixelBuffer(
+    public func deliverOverviewPixelBuffer(
         _ id: WindowId,
         sourceSize: (width: Int, height: Int)? = nil,
         fill: UInt8 = 160
@@ -275,7 +275,7 @@ public final class BenchKernel {
     }
 
     /// Returns the `WindowCapture`'s current stored pixel size for `id`.
-    package func captureStoredSize(of id: WindowId) -> (width: Int, height: Int)? {
+    public func captureStoredSize(of id: WindowId) -> (width: Int, height: Int)? {
         guard let darwin = engine.pictures as? DarwinPictures,
             let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
         else { return nil }
@@ -283,13 +283,13 @@ public final class BenchKernel {
     }
 
     /// Allocates a thumbnail-format BGRA `CGImage` of `(width, height)` for benchmark frame delivery.
-    package static func makeOverviewFrameImage(width: Int, height: Int) -> CGImage {
+    public static func makeOverviewFrameImage(width: Int, height: Int) -> CGImage {
         DarwinPictures.downscale(SelfTest.plainImage(width: width, height: height), toWidth: width, height: height)
     }
 
     /// Measures `DarwinPictures.WindowCapture.store(_ frame: CVPixelBuffer)` for steady-state
     /// 1:1 copy (`source == target`) or transient mismatched-size scaling (`source != target`).
-    package static func benchCaptureStore(
+    public static func benchCaptureStore(
         targetWidth: Int,
         targetHeight: Int,
         sourceWidth: Int,

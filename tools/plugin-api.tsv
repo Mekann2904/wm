@@ -833,16 +833,25 @@ WmSelfTests	WmSelfTests	suite	type	BenchKernel.ScanScript	public final class Sca
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.ScanScript.ids	public var ids: Set<WindowId> = []
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.ScanScript.updates	public var updates: [WindowId: Box] = [:]
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.all	public let all: [WindowId]
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.benchCaptureStore	public static func benchCaptureStore(targetWidth: Int, targetHeight: Int, sourceWidth: Int, sourceHeight: Int, iterations: Int) -> (p50Us: Double, p95Us: Double)
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.captureStoredSize	public func captureStoredSize(of id: WindowId) -> (width: Int, height: Int)?
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.configuration	public var configuration: Config
 WmSelfTests	WmSelfTests	suite	func	BenchKernel.construct	public func construct<T>(_ body: () -> T) -> T
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.deliverOverviewFrame	public func deliverOverviewFrame(_ id: WindowId, image: CGImage)
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.deliverOverviewPixelBuffer	@discardableResult public func deliverOverviewPixelBuffer(_ id: WindowId, buffer: CVPixelBuffer) -> (width: Int, height: Int)?
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.deliverOverviewPixelBuffer	@discardableResult public func deliverOverviewPixelBuffer(_ id: WindowId, sourceSize: (width: Int, height: Int)? = nil, fill: UInt8 = 160) -> (width: Int, height: Int)?
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil)
 WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, slowWallpaperDecodeSeconds seconds: Double)
 WmSelfTests	WmSelfTests	suite	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, wallpaperDecode: @escaping (URL, CGSize) -> CGImage?)
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.makeOverviewFrameImage	public static func makeOverviewFrameImage(width: Int, height: Int) -> CGImage
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.makeOverviewPixelBuffer	public static func makeOverviewPixelBuffer(width: Int, height: Int, fill: UInt8 = 160) -> CVPixelBuffer
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.nudge	public let nudge: WindowRecord
 WmSelfTests	WmSelfTests	suite	func	BenchKernel.pointer	public func pointer(at point: Point)
 WmSelfTests	WmSelfTests	suite	func	BenchKernel.reconcile	public func reconcile()
 WmSelfTests	WmSelfTests	suite	let	BenchKernel.script	public let script = ScanScript()
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.seedOverviewPictures	public func seedOverviewPictures(width: Int, height: Int)
+WmSelfTests	WmSelfTests	suite	func	BenchKernel.setColumns	public func setColumns(_ count: Int, monitorID: MonitorId)
 WmSelfTests	WmSelfTests	suite	var	BenchKernel.wallpaperDecodes	public var wallpaperDecodes: String
 WmSelfTests	WmSelfTests	suite	func	ConfigLoad.pluginSettings	public func pluginSettings(for plugin: String) -> PluginSettings
 WmSelfTests	WmSelfTests	suite	type	DropTargetKernelFixture	public final class DropTargetKernelFixture

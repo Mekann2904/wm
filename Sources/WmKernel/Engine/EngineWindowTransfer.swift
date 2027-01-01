@@ -35,7 +35,7 @@ extension Engine {
         changes.windowRemoved(id)
         applier.invalidate(id)
         focusController.cancelPendingFocus(windowIDs: [id])
-        removeWindow(id: id)
+        removeWindow(id: id, preservingPinsIn: target.workspace)
         if let source {
             for workspace in store.workspaces(for: source) where workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()

@@ -22,8 +22,9 @@ final class OverviewCoordinator: OverviewPresenting {
     var wallpaperOverride: ((NSScreen) -> CGImage?)?
     private var wallpaperPollWork: DispatchWorkItem?
     var wallpaperPollAttempts = 0
+    private var isRevealed = false
     private var eventRefreshScheduled = false
-    private var lastRefreshFingerprint: RefreshFingerprint?
+    var lastRefreshFingerprint: RefreshFingerprint?
     private static let wallpaperPollInterval: TimeInterval = 0.02
     private static let maxWallpaperPollAttempts = 25
     /// The switch an open overlay asked for and waits on, with the end of its wait.
@@ -56,9 +57,11 @@ final class OverviewCoordinator: OverviewPresenting {
         let sourceMonitor: MonitorId
         let sourceWorkspaceIndex: Int
         let sourceState: WorkspaceState
+        let sourceGeometry: Geometry?
         let destinationMonitor: MonitorId
         let destinationWorkspaceIndex: Int
         let destinationState: WorkspaceState
+        let destinationGeometry: Geometry?
         let previewBox: Box
     }
 
@@ -156,6 +159,7 @@ final class OverviewCoordinator: OverviewPresenting {
             Data("[wm] overview: close\n".utf8)
         )
         isOpen = false
+        isRevealed = false
         openMonitorID = nil
         coverWait = nil
         allCardsTimeout?.cancel()
@@ -217,7 +221,7 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    private struct RefreshFingerprint: Equatable {
+    struct RefreshFingerprint: Equatable {
         let presented: MonitorId?
         let maximumScale: Double
         let layoutGeneration: UInt
@@ -228,7 +232,7 @@ final class OverviewCoordinator: OverviewPresenting {
         let stateHash: Int
     }
 
-    private func currentRefreshFingerprint() -> RefreshFingerprint {
+    func currentRefreshFingerprint() -> RefreshFingerprint {
         let snap = host.windowDecorations.snapshot
         var hasher = Hasher()
         let monitors = host.monitors
@@ -382,6 +386,34 @@ final class OverviewCoordinator: OverviewPresenting {
 
     private func ensurePanels() {
         let monitors = monitors
+        // Fast path: steady-state single presenting panel on an existing monitor (zero Set/Array allocations).
+        if let id = openMonitorID, panels.count == 1, let existing = panels[id] {
+            var target: MonitorInfo?
+            var primaryHeight: Double?
+            for m in monitors {
+                if m.id == id { target = m }
+                if primaryHeight == nil && m.frame.x == 0 && m.frame.y == 0 {
+                    primaryHeight = m.frame.height
+                }
+            }
+            guard let monitor = target else {
+                close()
+                return
+            }
+            let h = primaryHeight ?? NSScreen.screens.first?.frame.height ?? 0
+            let frame = monitor.frame
+            let screenFrame = NSRect(
+                x: frame.x,
+                y: h - (frame.y + frame.height),
+                width: frame.width,
+                height: frame.height
+            )
+            if existing.frame != screenFrame {
+                existing.setFrame(screenFrame, display: false)
+            }
+            return
+        }
+
         let alive = Set(monitors.map(\.id))
         // Monitor frames are global-top coordinates with the primary display at the origin, so
         // its height converts them to AppKit's bottom-left space without asking AppKit.
@@ -465,57 +497,64 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    private var lastPlansSignature: PlansSignature?
-
-    struct Placement: Equatable {
-        let id: WindowId
-        let box: Box
-    }
-
-    struct WorkspaceSignature: Equatable {
-        let active: Bool
-        let workspaceID: Int
-        let contentWidth: Double
-        let pinned: WindowId?
-        let tiled: [Placement]
-        let floating: [Placement]
-    }
-
-    struct MonitorSignature: Equatable {
-        let monitor: MonitorId
-        let outputWidth: Double
-        let workspaces: [WorkspaceSignature]
-    }
+    var lastPlansSignature: PlansSignature?
 
     struct PlansSignature: Equatable {
         let presented: MonitorId?
-        let monitors: [MonitorSignature]
+        let monitorCount: Int
+        let workspaceCount: Int
+        let windowCount: Int
+        let stateHash: Int
+    }
+
+    @inline(__always)
+    private static func hashBoxes(_ boxes: [WindowId: Box]) -> UInt64 {
+        var xor: UInt64 = 0
+        for (id, box) in boxes {
+            var h = Hasher()
+            h.combine(id)
+            h.combine(box.x.bitPattern)
+            h.combine(box.y.bitPattern)
+            h.combine(box.width.bitPattern)
+            h.combine(box.height.bitPattern)
+            xor ^= UInt64(bitPattern: Int64(h.finalize()))
+        }
+        return xor
     }
 
     func plansSignature() -> PlansSignature {
-        func placed(_ boxes: [WindowId: Box]) -> [Placement] {
-            boxes.map { Placement(id: $0.key, box: $0.value) }.sorted { $0.id < $1.id }
+        var monitorXOR: UInt64 = 0
+        var workspaceCount = 0
+        var windowCount = 0
+        for (monitorID, monitorPlan) in plans {
+            var mh = Hasher()
+            mh.combine(monitorID)
+            mh.combine(monitorPlan.outputWidth.bitPattern)
+            mh.combine(monitorPlan.workspaces.count)
+            workspaceCount += monitorPlan.workspaces.count
+            for workspace in monitorPlan.workspaces {
+                mh.combine(workspace.active)
+                mh.combine(workspace.workspaceID)
+                mh.combine(workspace.contentWidth.bitPattern)
+                mh.combine(workspace.pinned ?? 0)
+                mh.combine(workspace.tiledBoxes.count)
+                mh.combine(Self.hashBoxes(workspace.tiledBoxes))
+                mh.combine(workspace.floatingBoxes.count)
+                mh.combine(Self.hashBoxes(workspace.floatingBoxes))
+                windowCount += workspace.tiledBoxes.count + workspace.floatingBoxes.count
+            }
+            monitorXOR ^= UInt64(bitPattern: Int64(mh.finalize()))
         }
         return PlansSignature(
             presented: openMonitorID,
-            monitors: plans.sorted { $0.key < $1.key }.map { monitorID, monitorPlan in
-                MonitorSignature(
-                    monitor: monitorID,
-                    outputWidth: monitorPlan.outputWidth,
-                    workspaces: monitorPlan.workspaces.map { workspace in
-                        WorkspaceSignature(
-                            active: workspace.active,
-                            workspaceID: workspace.workspaceID,
-                            contentWidth: workspace.contentWidth,
-                            pinned: workspace.pinned,
-                            tiled: placed(workspace.tiledBoxes),
-                            floating: placed(workspace.floatingBoxes)
-                        )
-                    }
-                )
-            }
+            monitorCount: plans.count,
+            workspaceCount: workspaceCount,
+            windowCount: windowCount,
+            stateHash: Int(truncatingIfNeeded: monitorXOR)
         )
     }
+
+    var isPanelRevealed: Bool { isRevealed }
 
     /// Keep the full-board sync window tight enough that slow unseeded inactive-workspace captures
     /// do not delay reveal once the active workspace's single-IPC batch capture is already fresh.
@@ -604,6 +643,7 @@ final class OverviewCoordinator: OverviewPresenting {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }
+        isRevealed = true
         let reveal = OverviewReveal(
             monitor: openMonitorID ?? 0,
             afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,

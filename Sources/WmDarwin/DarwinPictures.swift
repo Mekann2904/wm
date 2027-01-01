@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import CoreGraphics
 import CoreMedia
@@ -16,6 +17,8 @@ final class ThumbnailPixels {
     let height: Int
     private let bytes: UnsafeMutableRawPointer
     private let rowBytes: Int
+    private var scaleTempBuffer: UnsafeMutableRawPointer?
+    private var scaleTempCapacity: Int = 0
 
     init?(width: Int, height: Int) {
         guard width > 0, height > 0, width <= Int(Int32.max) / 4, height <= Int(Int32.max) / 4 else {
@@ -31,6 +34,7 @@ final class ThumbnailPixels {
     }
 
     deinit {
+        scaleTempBuffer?.deallocate()
         bytes.deallocate()
     }
 
@@ -50,9 +54,46 @@ final class ThumbnailPixels {
         return image
     }
 
-    /// Draws an image of another size into the pixels: the rare frame a stream delivers before
-    /// its new configuration lands. Nil when the context is not made: `image` reads a locked
-    /// buffer that is unlocked once the caller returns, and is no picture to keep.
+    /// Scales a locked 32BGRA pixel buffer directly into the thumbnail buffer using Accelerate
+    /// SIMD (`vImageScale_ARGB8888`), avoiding per-frame `CGDataProvider`/`CGImage`/`CGContext`
+    /// allocation when a stream delivers a transient mismatched frame during resize or move.
+    func scale(
+        rows source: UnsafeRawPointer,
+        width sourceWidth: Int,
+        height sourceHeight: Int,
+        rowBytes sourceRowBytes: Int
+    ) -> CGImage? {
+        guard sourceWidth > 0, sourceHeight > 0, sourceRowBytes >= sourceWidth * 4 else { return nil }
+        var src = vImage_Buffer(
+            data: UnsafeMutableRawPointer(mutating: source),
+            height: vImagePixelCount(sourceHeight),
+            width: vImagePixelCount(sourceWidth),
+            rowBytes: sourceRowBytes
+        )
+        var dst = vImage_Buffer(
+            data: bytes,
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: rowBytes
+        )
+        let flags = vImage_Flags(kvImageDoNotTile)
+        let needed = vImageScale_ARGB8888(&src, &dst, nil, flags | vImage_Flags(kvImageGetTempBufferSize))
+        var temp: UnsafeMutableRawPointer? = nil
+        if needed > 0 {
+            if needed > scaleTempCapacity {
+                scaleTempBuffer?.deallocate()
+                scaleTempBuffer = .allocate(byteCount: needed, alignment: 64)
+                scaleTempCapacity = needed
+            }
+            temp = scaleTempBuffer
+        }
+        guard vImageScale_ARGB8888(&src, &dst, temp, flags) == kvImageNoError else {
+            return nil
+        }
+        return image
+    }
+
+    /// Draws an image of another size into the pixels: fallback if `vImageScale_ARGB8888` declines.
     func draw(_ image: CGImage) -> CGImage? {
         guard let context = CGContext(
             data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
@@ -194,6 +235,8 @@ package final class DarwinPictures: PicturePort {
             let image: CGImage?
             if width == pixels.width, height == pixels.height {
                 image = pixels.copy(rows: base, rowBytes: rowBytes)
+            } else if let scaled = pixels.scale(rows: base, width: width, height: height, rowBytes: rowBytes) {
+                image = scaled
             } else {
                 guard let provider = CGDataProvider(
                     dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
@@ -591,10 +634,11 @@ package final class DarwinPictures: PicturePort {
 
     package func want(_ want: PictureWant) {
         demand = want
-        wanted = Set(want.cards.keys)
-        slotSizes = [:]
-        nativeSizes = [:]
+        wanted.removeAll(keepingCapacity: true)
+        slotSizes.removeAll(keepingCapacity: true)
+        nativeSizes.removeAll(keepingCapacity: true)
         for (id, card) in want.cards {
+            wanted.insert(id)
             if let slot = card.slot { slotSizes[id] = slot }
             if let native = card.native { nativeSizes[id] = native }
         }
@@ -1342,7 +1386,10 @@ package final class DarwinPictures: PicturePort {
     /// Applies size/interval updates to already-streaming windows immediately and retires streams
     /// for removed windows without waiting for a full `SCShareableContent` enumeration.
     private func syncExistingStreams(interval: CMTime) {
-        let stale = captures.keys.filter { !wanted.contains($0) }
+        var stale: [WindowId] = []
+        for id in captures.keys where !wanted.contains(id) {
+            stale.append(id)
+        }
         for id in stale {
             outputs.removeValue(forKey: id)
             requestedImages.remove(id)
@@ -1350,42 +1397,61 @@ package final class DarwinPictures: PicturePort {
             if let capture = captures.removeValue(forKey: id) { retireStream(in: capture) }
         }
         for id in wanted {
-            guard let capture = captures[id], capture.stream != nil else { continue }
-            let nativeW: Int
-            let nativeH: Int
-            if let native = nativeSizes[id], native.width > 0, native.height > 0 {
-                let scale = max(capture.nativePixelScale, 1)
-                nativeW = max(Int((Double(native.width) * scale).rounded()), 1)
-                nativeH = max(Int((Double(native.height) * scale).rounded()), 1)
-                capture.lastNativeWidth = nativeW
-                capture.lastNativeHeight = nativeH
-            } else if capture.lastNativeWidth > 0, capture.lastNativeHeight > 0 {
-                nativeW = capture.lastNativeWidth
-                nativeH = capture.lastNativeHeight
+            guard let capture = captures[id] else { continue }
+            let target: (width: Int, height: Int)
+            let streamSize: (width: Int, height: Int)
+            if capture.stream == nil, let slot = slotSizes[id], slot.width > 0, slot.height > 0 {
+                // Before SCContentFilter reports pointPixelScale, slotSizes already carries
+                // the card's exact backing-pixel dimensions (bounded by overviewMaximumScale <= 1).
+                // Comparing 2x backing-pixel slots against 1x point natives would wrongly halve Retina cards.
+                target = (width: slot.width, height: slot.height)
+                streamSize = Self.outputDimensions(
+                    nativeWidth: slot.width,
+                    nativeHeight: slot.height,
+                    maximumDimension: Self.maximumStreamDimension
+                )
             } else {
-                continue
+                let nativeW: Int
+                let nativeH: Int
+                if let native = nativeSizes[id], native.width > 0, native.height > 0 {
+                    let scale = max(capture.nativePixelScale, 1)
+                    nativeW = max(Int((Double(native.width) * scale).rounded()), 1)
+                    nativeH = max(Int((Double(native.height) * scale).rounded()), 1)
+                    capture.lastNativeWidth = nativeW
+                    capture.lastNativeHeight = nativeH
+                } else if capture.lastNativeWidth > 0, capture.lastNativeHeight > 0 {
+                    nativeW = capture.lastNativeWidth
+                    nativeH = capture.lastNativeHeight
+                } else if let slot = slotSizes[id], slot.width > 0, slot.height > 0 {
+                    nativeW = slot.width
+                    nativeH = slot.height
+                } else {
+                    continue
+                }
+                target = Self.outputDimensions(
+                    nativeWidth: nativeW,
+                    nativeHeight: nativeH,
+                    slotWidth: slotSizes[id]?.width,
+                    slotHeight: slotSizes[id]?.height
+                )
+                streamSize = Self.streamDimensions(
+                    nativeWidth: nativeW,
+                    nativeHeight: nativeH,
+                    slotWidth: slotSizes[id]?.width,
+                    slotHeight: slotSizes[id]?.height
+                )
             }
-            let target = Self.outputDimensions(
-                nativeWidth: nativeW,
-                nativeHeight: nativeH,
-                slotWidth: slotSizes[id]?.width,
-                slotHeight: slotSizes[id]?.height
-            )
-            let streamSize = Self.streamDimensions(
-                nativeWidth: nativeW,
-                nativeHeight: nativeH,
-                slotWidth: slotSizes[id]?.width,
-                slotHeight: slotSizes[id]?.height
-            )
             let resized = capture.resize(
                 storedWidth: target.width,
                 storedHeight: target.height,
                 streamWidth: streamSize.width,
                 streamHeight: streamSize.height
             )
-            let intervalChanged = capture.lastAppliedInterval != interval
-            if resized || intervalChanged {
-                applyConfiguration(to: capture, interval: interval)
+            if capture.stream != nil {
+                let intervalChanged = capture.lastAppliedInterval != interval
+                if resized || intervalChanged {
+                    applyConfiguration(to: capture, interval: interval)
+                }
             }
         }
     }

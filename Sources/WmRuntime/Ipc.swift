@@ -7,6 +7,17 @@ extension Ipc {
         return support + "/ipc.sock"
     }
 
+    package static func socketAddress(_ path: String) -> sockaddr_un? {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = path.utf8CString
+        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            bytes.withUnsafeBytes { buffer.copyBytes(from: $0) }
+        }
+        return address
+    }
+
     public static func ensureDirectory() {
         try? FileManager.default.createDirectory(
             atPath: (socketPath as NSString).deletingLastPathComponent,
@@ -87,19 +98,12 @@ extension Ipc {
         public func start() -> Bool {
             Ipc.ensureDirectory()
             let path = Ipc.socketPath
+            guard var address = Ipc.socketAddress(path) else { return false }
             unlink(path)
 
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0 else { return false }
 
-            var address = sockaddr_un()
-            address.sun_family = sa_family_t(AF_UNIX)
-            path.withCString { cString in
-                withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-                    let length = min(strlen(cString), buffer.count - 1)
-                    buffer.baseAddress!.copyMemory(from: cString, byteCount: length)
-                }
-            }
             let bindResult = withUnsafePointer(to: &address) { pointer in
                 pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
                     bind(fd, sockaddrPointer, socklen_t(MemoryLayout<sockaddr_un>.size))
@@ -213,13 +217,12 @@ extension Ipc {
                     guard count > 0 else { break }
                     buffer.append(base, count: count)
 
-                    if buffer.count > Ipc.maxRequestBytes {
-                        connection.respond(.failure("request line exceeds \(Ipc.maxRequestBytes) bytes"))
-                        break
-                    }
-
                     var start = buffer.startIndex
                     while let newline = buffer[start...].firstIndex(of: UInt8(ascii: "\n")) {
+                        guard newline - start <= Ipc.maxRequestBytes else {
+                            connection.respond(.failure("request line exceeds \(Ipc.maxRequestBytes) bytes"))
+                            return
+                        }
                         let lineData = buffer[start..<newline]
                         start = buffer.index(after: newline)
 
@@ -232,6 +235,10 @@ extension Ipc {
                         self.handler(request) { response in
                             connection.respond(response)
                         }
+                    }
+                    guard buffer.endIndex - start <= Ipc.maxRequestBytes else {
+                        connection.respond(.failure("request line exceeds \(Ipc.maxRequestBytes) bytes"))
+                        return
                     }
                     if start > buffer.startIndex {
                         if start == buffer.endIndex {
@@ -257,13 +264,8 @@ extension Ipc {
         configureWrites(fd)
 
         let path = socketPath
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        path.withCString { cString in
-            withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-                let length = min(strlen(cString), buffer.count - 1)
-                buffer.baseAddress!.copyMemory(from: cString, byteCount: length)
-            }
+        guard var address = socketAddress(path) else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENAMETOOLONG))
         }
 
         let connectResult = withUnsafePointer(to: &address) { pointer in

@@ -52,14 +52,14 @@ NSWorkspaceDidRenameVolumeNotification	excluded	file-volume	file と volume の�
 NSWorkspaceDidTerminateApplicationNotification	handled	WmDarwin/WindowObserver.swift	終了した app を忘れる。
 NSWorkspaceDidUnhideApplicationNotification	handled	WmDarwin/WindowObserver.swift	unhide。window が戻るので即座に scan し直す。
 NSWorkspaceDidUnmountNotification	excluded	file-volume	file と volume の操作。
-NSWorkspaceDidWakeNotification	handled	WmDarwin/WindowObserver.swift	wake で scan を再開し、topology からやり直す。
-NSWorkspaceScreensDidSleepNotification	handled	WmDarwin/WindowObserver.swift	display が消えている間は window list を scan しない。
-NSWorkspaceScreensDidWakeNotification	handled	WmDarwin/WindowObserver.swift	display が付いたら scan を再開し、topology からやり直す。
-NSWorkspaceSessionDidBecomeActiveNotification	handled	WmDarwin/WindowObserver.swift	session が戻ったら scan を再開し、topology からやり直す。
-NSWorkspaceSessionDidResignActiveNotification	handled	WmDarwin/WindowObserver.swift	別の user が使っている間は scan しない。
+NSWorkspaceDidWakeNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	wake で scan を再開し、topology からやり直す。
+NSWorkspaceScreensDidSleepNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	display が消えている間は window list を scan しない。
+NSWorkspaceScreensDidWakeNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	display が付いたら scan を再開し、topology からやり直す。
+NSWorkspaceSessionDidBecomeActiveNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	session が戻ったら scan を再開し、topology からやり直す。
+NSWorkspaceSessionDidResignActiveNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	別の user が使っている間は scan しない。
 NSWorkspaceWillLaunchApplicationNotification	covered	NSWorkspaceDidLaunchApplicationNotification	起動前には window がない。起動済みの通知で受ける。
 NSWorkspaceWillPowerOffNotification	handled	WmDarwin/WindowObserver.swift	電源が落ちる前に状態を保存する。
-NSWorkspaceWillSleepNotification	handled	WmDarwin/WindowObserver.swift	sleep の前に状態を保存する。
+NSWorkspaceWillSleepNotification	handled	WmDarwin/WindowObserver.swift WmDarwin/DarwinPlatform.swift	sleep の前に状態を保存する。
 NSWorkspaceWillUnmountNotification	excluded	file-volume	file と volume の操作。
 NSApplicationDidBecomeActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidChangeOcclusionStateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
@@ -301,7 +301,7 @@ kAXTimeFieldRole	excluded	widget	window の中の部品。
 kAXToolbarRole	excluded	widget	window の中の部品。
 kAXUnknownRole	excluded	not-window	role が不明な要素。WM は role が AXWindow の要素だけを window として扱う。
 kAXValueIndicatorRole	excluded	widget	window の中の部品。
-kAXWindowRole	handled	Windows/AXKernel.swift WmDarwin/WindowClassification.swift	role が AXWindow の要素だけを window として扱う。
+kAXWindowRole	handled	Windows/AXKernel.swift WmDarwin/WindowClassification.swift WmDarwin/DarwinPlatform.swift	role が AXWindow の要素だけを window として扱う。
 kAXApplicationDockItemSubrole	excluded	not-window	Dock の item。
 kAXCloseButtonSubrole	covered	kAXCloseButtonAttribute	値が同じ。WM は属性名として使う。
 kAXContentListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
@@ -337,7 +337,7 @@ kAXToggleSubrole	excluded	widget	window の中の部品、または window の b
 kAXToolbarButtonSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXTrashDockItemSubrole	excluded	not-window	Dock の item。
 kAXURLDockItemSubrole	excluded	not-window	Dock の item。
-kAXUnknownSubrole	covered	kAXSubroleAttribute	subrole が不明な window は switch の default で unmanaged になる。
+kAXUnknownSubrole	handled	WmDarwin/WindowClassification.swift	Steam のメイン窓だけ標準窓として扱う。
 kAXZoomButtonSubrole	covered	kAXZoomButtonAttribute	値が同じ。WM は属性名として使う。
 kAXAscendingSortDirectionValue	excluded	widget	部品の向きと並び順の値。
 kAXDescendingSortDirectionValue	excluded	widget	部品の向きと並び順の値。

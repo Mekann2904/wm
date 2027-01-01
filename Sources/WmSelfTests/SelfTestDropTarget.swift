@@ -8,7 +8,40 @@ extension SelfTest {
     /// The last report, with the optional-of-optional flattened.
     private func last(_ reports: [DropTarget?]) -> DropTarget? { reports.last ?? nil }
 
+    private mutating func resizingEndsTheDropPreview() {
+        let monitor = Self.isolatedDisplay(906, x: 0)
+        var now = CFAbsoluteTimeGetCurrent()
+        let engine = Self.engineFixture(monitors: [monitor], clock: { now })
+        let platform = Self.scriptedPlatform(of: engine)
+        for id: WindowId in 1...2 {
+            let record = Self.isolatedRecord(id, on: monitor, space: 0, createdAt: 0)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[1], [2]], focused: 2)
+        Self.scriptedWriter(of: engine).write = { _, _, _ in true }
+        engine.relayout(monitor: monitor, animated: false)
+        Self.scriptedWriter(of: engine).lane(for: 993_001).sync {}
+        now += 5
+        let second = engine.lastApplied[2]!
+        platform.pointer = { Point(x: second.x + 10, y: second.y + 10) }
+        platform.mouseDown = { true }
+        platform.reportedFrame = { _ in Box(x: 100, y: 100, width: 370, height: 410) }
+        var reports: [DropTarget?] = []
+        engine.dropTargets.add { reports.append($0) }
+        engine.changes.beginDrag(1)
+        engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
+        check(last(reports)?.window == 1, "fixture: the moving window has a drop target")
+        engine.tell(.resized(1))
+        Self.pumpRunLoop { !engine.changes.isDragging(1) }
+        check(!engine.changes.isDragging(1) && engine.changes.hasActiveDrags,
+              "the move became a resize while the mouse stayed down")
+        check(last(reports) == nil, "a move reclassified as a resize clears its drop target")
+        engine.changes.cancelContext(on: monitor.id)
+    }
+
     mutating func dropTargetRules() {
+        resizingEndsTheDropPreview()
         let kernel = DropTargetKernelFixture()
         let engine = kernel.engine
         let windows = kernel.windows

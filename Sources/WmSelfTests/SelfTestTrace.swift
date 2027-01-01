@@ -31,6 +31,17 @@ extension SelfTest {
             directory: liveDirectory, byteCap: 9600, generations: 3, isFixture: true
         )
         Trace.destinationOverride = rotation
+        Trace.log("first\nsecond\rthird")
+        let multiline = (try? String(contentsOfFile: rotation.logPath, encoding: .utf8)) ?? ""
+        check(multiline.split(whereSeparator: \.isNewline).count == 1 && multiline.contains("third"),
+              "one trace message cannot add unprefixed log lines")
+        try? manager.removeItem(atPath: liveDirectory)
+        Trace.destinationOverride = Trace.Destination(directory: liveDirectory)
+        Trace.log("refresh the deleted path")
+        Trace.destinationOverride = rotation
+        Trace.log("after deletion")
+        check((try? String(contentsOfFile: rotation.logPath, encoding: .utf8))?.contains("after deletion") == true,
+              "trace recovers its deleted destination directory on reopen")
         let padding = String(repeating: "x", count: 1024)
         for index in 0..<60 {
             Trace.log("trace rotation line \(index) \(padding)")

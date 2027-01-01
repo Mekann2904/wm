@@ -202,9 +202,31 @@ extension SelfTest {
         Model.insert(&corrupt, 5, Insertion(column: 2, slot: 0), policy: policy)
         let shares = corrupt.pageGroups.first?.columnShares ?? [1]
         check(
-            shares.allSatisfy { $0 >= 0 && $0.isFinite } && abs(shares.reduce(0, +) - 1) < 1e-9,
+            shares.allSatisfy { $0 > 0 && $0.isFinite } && abs(shares.reduce(0, +) - 1) < 1e-9,
             "corrupt shares renormalize to a valid distribution"
         )
+
+        let missingRows = WorkspaceState(columns: [[1, 2, 3]], pageGroups: [
+            PageGroup(id: 1, firstColumn: 0, columnShares: [1], rowShares: [])
+        ])
+        var removing = missingRows
+        Model.remove(&removing, 1, policy: policy)
+        check(removing.columns == [[2, 3]] && Model.groupsValid(removing, policy: policy),
+              "removing from a kept stack repairs missing row weights")
+        var inserting = missingRows
+        Model.insert(&inserting, 4, Insertion(column: 0, slot: 1, vertical: true), policy: policy)
+        check(inserting.columns == [[1, 4, 2, 3]] && Model.groupsValid(inserting, policy: policy),
+              "inserting into a kept stack repairs missing row weights")
+
+        for bad in [0.0, -1, .nan, .infinity, .greatestFiniteMagnitude] {
+            let other = bad == .greatestFiniteMagnitude ? bad : 1
+            var state = WorkspaceState(columns: [[1, 2], [3]], pageGroups: [
+                PageGroup(id: 1, firstColumn: 0, columnShares: [bad, other], rowShares: [[other, bad], [1]])
+            ])
+            Model.pruneGroups(&state, policy: policy)
+            check(Model.groupsValid(state, policy: policy) && state.pageGroups.count == 1,
+                  "invalid or overflowing weights recover without losing the group: \(bad)")
+        }
 
         var rows = WorkspaceState(columns: [[1], [2]])
         let rowsGeo = Model.geometry(rows, Box(width: 900, height: 600), 0.5)
@@ -1019,6 +1041,19 @@ extension SelfTest {
             "stack ends before the bottom edge"
         )
 
+        let below = OverviewModel.transition(three, 1000, 800, -1, 0)
+        check(below.workspaceCards.first?.y == 0, "a negative active workspace starts on the first card")
+        for fraction in [0.01, .nan] {
+            let layout = OverviewModel.sidebarLayout(
+                panelWidth: 1000, panelHeight: 800, sidebarFraction: fraction, presented: 1,
+                monitors: [Self.isolatedDisplay(2, x: 1000)])
+            check(layout.slices.isEmpty && layout.main.width == 1000,
+                  "an unusable sidebar leaves the full panel to the main view")
+        }
+        for scale in [0.0, -1.0, .nan, .infinity] {
+            let plan = OverviewModel.planContent(1000, 800, [Box(width: 500, height: 500)], 0, scale)
+            check(plan.workspaceCards.isEmpty && plan.scale == 0, "invalid overview scale: \(scale)")
+        }
         let closed = OverviewModel.transition(three, 1000, 800, 1, 0.0)
         check(near(closed.workspaceCards[1].x, 0), "closed card covers output")
         check(near(closed.workspaceCards[1].y, 0), "active card at origin when closed")

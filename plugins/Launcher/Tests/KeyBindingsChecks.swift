@@ -72,6 +72,11 @@ enum KeyBindingsSelfTest {
         check(resolve(kVK_ANSI_6, .control) == .quickActivate(5), "ctrl+6 activates slot 5")
         check(resolve(kVK_ANSI_0, .control) == .quickActivate(9), "ctrl+0 activates slot 9")
 
+        check(resolve(kVK_F1, [.function, .capsLock]) == .quickActivate(0), "Fn+F1 with Caps Lock activates F1")
+        check(resolve(kVK_ANSI_P, [.control, .capsLock]) == .togglePin, "Caps Lock does not block pinning")
+        check(resolve(kVK_F1, [.function, .command]) == nil, "Cmd+Fn+F1 does not launch a pin")
+        check(resolve(kVK_ANSI_P, [.control, .function]) == nil, "Fn is not ignored on letter shortcuts")
+
         // Unmapped input passes through to the text field.
         check(resolve(kVK_ANSI_S) == nil, "plain characters pass through")
         check(resolve(kVK_ANSI_J) == nil, "plain j passes through")

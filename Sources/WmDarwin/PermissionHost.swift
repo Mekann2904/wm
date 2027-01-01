@@ -40,7 +40,7 @@ package enum PermissionHost {
     static func line(for permission: PermissionBroker.Permission) -> String {
         let pane = "System Settings > Privacy & Security > \(permission.paneTitle)"
         guard let host = current else {
-            return PermissionBroker.line(for: permission)
+            return PermissionBroker.unhostedLine(for: permission)
         }
         return "\(permission.rawValue) is missing for \(host.name): turn it on under \(pane),"
             + " or add \(host.path) with +"

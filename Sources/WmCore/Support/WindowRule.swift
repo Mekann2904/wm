@@ -12,11 +12,12 @@ package struct WindowRule: Equatable {
         owner = table.string("owner", default: "")
         title = table.string("title-contains", default: "")
         let action = table.string("action", default: "")
+        guard table.issues.isEmpty else { return nil }
         for (key, value) in [("app-id", appID), ("owner", owner), ("title-contains", title)]
         where keys.contains(key) && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             table.fail(key, "a window selector cannot be empty")
         }
-        if appID.isEmpty && owner.isEmpty && title.isEmpty {
+        if keys.isDisjoint(with: ["app-id", "owner", "title-contains"]) {
             table.reject("a window rule needs app-id, owner or title-contains")
         }
         switch action {

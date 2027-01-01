@@ -62,10 +62,7 @@ public struct PluginCommandSpec {
     ) {
         self.usage = usage
         arguments = .manyWords
-        run = { plugin, arguments in
-            answersLater(plugin, arguments) { _ in }
-            return .failure("\(usage) answers only a request, not a key")
-        }
+        run = { _, _ in .failure("\(usage) answers only a request, not a key") }
         self.answersLater = answersLater
     }
 }

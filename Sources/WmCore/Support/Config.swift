@@ -40,6 +40,7 @@ public struct Config: Equatable {
     }
 
     public static func parse(_ text: String) -> ConfigLoad {
+        let text = text.first == "\u{FEFF}" ? text.dropFirst() : text[...]
         var config = Config()
         var sections: [String: [String: String]] = [:]
         var binds: [ConfigLoad.BindLine] = []
@@ -422,7 +423,7 @@ public struct Config: Equatable {
         where name.isEmpty || radius < 0 {
             let detail = name.isEmpty ? "has an empty name" : "= \(Self.show(radius)) is below 0"
             issues.append(ConfigIssue(
-                line: overrides.first { Self.unquoted($0.key) == name }?.value ?? 0,
+                line: overrides.compactMap { Self.unquoted($0.key) == name ? $0.value : nil }.max() ?? 0,
                 section: "border.corner-radius-overrides",
                 message: "`\(name)` \(detail); the override is dropped"
             ))

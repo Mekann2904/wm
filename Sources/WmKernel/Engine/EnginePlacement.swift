@@ -110,6 +110,56 @@ extension Engine {
         return result
     }
 
+    func fillFastPlacementSnapshot(into map: FlatWindowMap<(monitor: MonitorId, index: Int)>) {
+        map.removeAll(keepingCapacity: true)
+        if pinnedPlacements.isEmpty {
+            for monitor in store.monitors {
+                let monitorID = monitor.id
+                let workspaces = store.workspaces(for: monitorID)
+                for index in 0..<workspaces.count {
+                    let workspace = workspaces[index]
+                    if !workspace.floating.isEmpty {
+                        for id in workspace.floating.keys {
+                            map.updateValue((monitorID, index), forKey: id)
+                        }
+                    }
+                    for column in workspace.state.columns {
+                        for id in column {
+                            map.updateValue((monitorID, index), forKey: id)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        for monitor in store.monitors {
+            let monitorID = monitor.id
+            let workspaces = store.workspaces(for: monitorID)
+            for index in 0..<workspaces.count {
+                let floating = workspaces[index].floating
+                if !floating.isEmpty {
+                    for id in floating.keys {
+                        map.updateValue((monitorID, index), forKey: id)
+                    }
+                }
+            }
+        }
+        for (id, placement) in pinnedPlacements {
+            map.updateValue((placement.monitor, -1), forKey: id)
+        }
+        for monitor in store.monitors {
+            let monitorID = monitor.id
+            let workspaces = store.workspaces(for: monitorID)
+            for index in 0..<workspaces.count {
+                for column in workspaces[index].state.columns {
+                    for id in column {
+                        map.updateValue((monitorID, index), forKey: id)
+                    }
+                }
+            }
+        }
+    }
+
     func placementSnapshot() -> WindowLocations {
         var result: WindowLocations = [:]
         result.reserveCapacity(catalog.records.count)

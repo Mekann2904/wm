@@ -56,6 +56,43 @@ extension SelfTest {
         ApplicationLane.retire(pid: promptPID)
     }
 
+    mutating func stackingPreservesPromptsOnOtherDisplays() {
+        let a = Self.isolatedDisplay(916, x: 0)
+        let b = Self.isolatedDisplay(917, x: 1000)
+        var now: CFAbsoluteTime = 1000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { now })
+        let platform = Self.scriptedPlatform(of: engine)
+        let prompt = CGWindowSnapshot(id: 916_300, pid: 1_916_777, layer: 0, ownerName: "Prompt",
+                                      bounds: b.frame, onScreen: true)
+        let tiles = [a, b].map { monitor in
+            Self.isolatedRecord(WindowId(monitor.id), on: monitor, space: 0)
+        }
+        for (monitor, tile) in zip([a, b], tiles) {
+            engine.catalog.register(tile)
+            engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[tile.windowID]])
+        }
+        let seen = Set(tiles.map(\.windowID))
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
+                        observedAt: now, offScreen: [], listed: seen)
+        }
+        engine.catalog.refresh()
+        platform.systemPrompt = { $0 == prompt.pid }
+        platform.onScreen = { [prompt] }
+        for tile in tiles {
+            engine.acknowledgeFocusReport(tile.windowID, acknowledgeWorkspace: true, reveal: false)
+            StackingPass.queryQueue.sync {}
+            Self.drainMainQueue()
+            Self.scriptedWriter(of: engine).lane(for: prompt.pid).sync {}
+            if tile === tiles[0] {
+                check(Self.scriptedWriter(of: engine).raises.isEmpty, "A leaves B’s prompt alone")
+            }
+            now += 1
+        }
+        check(Self.scriptedWriter(of: engine).raises.map(\.window) == [prompt.id],
+              "a stacking pass on A does not hide the prompt on B from the next pass")
+    }
+
     mutating func stackingPassRules() {
         func surface(_ id: Int, tiled: Bool?, prompt: Bool = false) -> StackingPass.Surface {
             StackingPass.Surface(id: WindowId(id), pid: 1, tiled: tiled, systemPrompt: prompt)

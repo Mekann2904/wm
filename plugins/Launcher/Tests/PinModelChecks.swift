@@ -21,13 +21,13 @@ enum PinModelSelfTest {
 
         // Pinning.
         check(
-            PinModel.applyPinning(all, pinnedOrder: [c.path, a.path], rawQuery: "")
+            PinModel(order: [c.path, a.path]).applyPinning(all, rawQuery: "")
                 .map(\.path) == [c.path, a.path, b.path],
             "pinned apps move to top in pin order"
         )
         check(
-            PinModel.applyPinning([b], pinnedOrder: [a.path], rawQuery: "b")
-                .map(\.path) == [b.path],
+            PinModel(order: [a.path]).applyPinning([b, a], rawQuery: "b")
+                .map(\.path) == [b.path, a.path],
             "pinning does not disturb query ranking"
         )
 
@@ -73,6 +73,23 @@ enum PinModelSelfTest {
             "quick labels stop at F12"
         )
 
+        let hidden = AppEntry(name: "13", path: "/p13.app", bundleIdentifier: "13")
+        check(model.quickTarget(slot: 12, visible: [hidden]) == nil, "unlabelled pins cannot be quick activated")
+        let suite = "wm-pin-tests-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            check(false, "the pin fixture can open isolated preferences")
+            return Int32(failures)
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([c.path, a.path, c.path, b.path], forKey: "pinnedApplicationPaths")
+        var restored = PinModel(defaults: defaults)
+        check(restored.order == [c.path, a.path, b.path], "duplicate pins keep their first slot")
+        check(restored.applyPinning(all, rawQuery: "").map(\.path) == [c.path, a.path, b.path],
+              "duplicate persisted pins do not crash sorting")
+        restored.toggle(a.path)
+        restored.move(b.path, delta: -1)
+        restored.persist(defaults: defaults)
+        check(PinModel(defaults: defaults).order == [b.path, c.path], "pin edits survive a reload")
         return Int32(failures)
     }
 }

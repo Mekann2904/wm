@@ -202,16 +202,11 @@ extension Engine {
         // Where the window came from, column or float: a float has no column, and its workspace
         // is laid out or parked as any other's.
         let source = assignment(of: id)
-        let carried = source.flatMap { location -> (provider: any LayoutOverride, pin: LayoutPin)? in
-            guard let context = workspaceContext(monitorID: location.monitor, index: location.index),
-                let effective = layoutOverridePin(in: context), effective.pin.window == id
-            else { return nil }
-            return effective
-        }
-        // Before the placement's removal: its release of a stale pin would drop the entry a carry moves.
-        if let carried {
-            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
-                                   to: workspace, monitor: monitor)
+        if let source, let origin = workspaceContext(monitorID: source.monitor, index: source.index),
+            origin.workspace !== workspace, let effective = layoutOverridePin(in: origin),
+            effective.pin.window == id
+        {
+            effective.provider.carry(effective.pin, from: origin.workspace, to: workspace, monitor: monitor)
         }
         prepareUserPlacement(record, target: placement, from: source?.monitor)
         workspace.state = planned
@@ -222,15 +217,17 @@ extension Engine {
             workspace.state.focused = nil
         }
 
-        relayout(monitor: monitor, animated: false)
-        // The relayout may have pruned workspaces: the destination is found again by identity.
-        let destinationIndex = store.index(ofWorkspace: workspace.id, for: monitorID) ?? workspaceIndex
-        settleOverviewSource(source, destination: (monitorID, destinationIndex), landingLaidOut: monitorID)
-        if store.activeWorkspaceIndex(for: monitorID) != destinationIndex {
-            park(monitorID: monitorID, workspaceIndex: destinationIndex)
-            // The keyboard stays with the shown workspace, as after a move that does not follow.
-            if focusedWindowID == id {
-                focusWorkspaceAnchor(monitorID: monitorID, workspaceIndex: store.activeWorkspaceIndex(for: monitorID))
+        applier.withCoalescedBatches {
+            relayoutInternal(monitor: monitor, animated: false, refreshCapture: false)
+            // The relayout may have pruned workspaces: the destination is found again by identity.
+            let destinationIndex = store.index(ofWorkspace: workspace.id, for: monitorID) ?? workspaceIndex
+            settleOverviewSource(source, destination: (monitorID, destinationIndex), landingLaidOut: monitorID)
+            if store.activeWorkspaceIndex(for: monitorID) != destinationIndex {
+                park(monitorID: monitorID, workspaceIndex: destinationIndex)
+                // The keyboard stays with the shown workspace, as after a move that does not follow.
+                if focusedWindowID == id {
+                    focusWorkspaceAnchor(monitorID: monitorID, workspaceIndex: store.activeWorkspaceIndex(for: monitorID))
+                }
             }
         }
         pruneEmptyInactiveWorkspaces(on: monitorID)
@@ -255,7 +252,9 @@ extension Engine {
             let context = workspaceContext(monitorID: source.monitor, index: source.index)
         else { return }
         if store.activeWorkspaceIndex(for: source.monitor) == source.index {
-            if source.monitor != landingLaidOut { relayout(monitor: context.monitor, animated: false) }
+            if source.monitor != landingLaidOut {
+                relayoutInternal(monitor: context.monitor, animated: false, refreshCapture: false)
+            }
         } else {
             park(monitorID: context.monitor.id, workspaceIndex: source.index)
         }

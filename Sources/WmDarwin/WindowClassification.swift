@@ -105,7 +105,7 @@ package enum WindowClassification {
 
     package static func layoutSubrole(_ raw: String, title: String?, steam: Bool) -> String {
         // Wine's borderless Steam library has no standard title-bar controls.
-        steam && raw == "AXUnknown" && title == "Steam" ? kAXStandardWindowSubrole : raw
+        steam && raw == kAXUnknownSubrole as String && title == "Steam" ? kAXStandardWindowSubrole : raw
     }
 
     static func canManageSteamWindow(_ element: AXUIElement, subrole: String) -> Bool {

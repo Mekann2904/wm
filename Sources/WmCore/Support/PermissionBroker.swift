@@ -46,7 +46,9 @@ public enum PermissionBroker {
         }
     }
 
-    package static var describe: (Permission) -> String = { permission in
+    package static var describe: (Permission) -> String = unhostedLine
+
+    package static func unhostedLine(for permission: Permission) -> String {
         let pane = "System Settings > Privacy & Security > \(permission.paneTitle)"
         return "\(permission.rawValue) is missing: this daemon runs without a broker app, so allow it"
             + " under \(pane) for whatever launched the daemon"

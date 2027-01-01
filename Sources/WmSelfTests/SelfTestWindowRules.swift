@@ -4,6 +4,12 @@ import WmKernel
 
 extension SelfTest {
     mutating func windowRuleIntake() {
+        for entry in ["owner = bad", "action = bad"] {
+            let malformed = Config.parse("[window.rule.bad]\napp-id = \"test\"\n" + entry
+                + (entry.hasPrefix("owner") ? "\naction = \"ignore\"" : ""))
+            check(malformed.issues.map(\.line) == [3] && malformed.config.windowRules.isEmpty,
+                  "a malformed rule value has exactly one diagnostic: \(entry)")
+        }
         let load = Config.parse("""
         [window.rule.preview]
         app-id = "example.editor"

@@ -53,13 +53,17 @@ extension AXKernel {
             && hasAttribute(element, kAXZoomButtonAttribute as String)
     }
 
+    #if DEBUG
+    package nonisolated(unsafe) static var windowListReader: (() -> [CGWindowSnapshot])?
+    #endif
+
     private final class InFlightOnScreenQuery {
         let group = DispatchGroup()
         var result: [CGWindowSnapshot]?
     }
 
     private static let onScreenCacheLock = UnfairLock()
-    private static var onScreenCache: (at: CFAbsoluteTime, generation: UInt64, windows: [CGWindowSnapshot])?
+    private static var onScreenCache: (at: CFAbsoluteTime, windows: [CGWindowSnapshot])?
     private static var onScreenGeneration: UInt64 = 0
     private static var onScreenInFlight: InFlightOnScreenQuery?
     package static let onScreenCacheTTL: CFTimeInterval = 0.04
@@ -72,12 +76,15 @@ extension AXKernel {
 
     /// Stores a freshly captured on-screen non-desktop snapshot into the shared cache.
     package static func publishOnScreenWindowList(
-        _ windows: [CGWindowSnapshot], at timestamp: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+        _ windows: [CGWindowSnapshot], at timestamp: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(),
+        generation: UInt64? = nil
     ) {
         onScreenCacheLock.lock()
+        defer { onScreenCacheLock.unlock() }
+        if let generation, generation != onScreenGeneration { return }
         onScreenGeneration &+= 1
-        onScreenCache = (at: timestamp, generation: onScreenGeneration, windows: windows)
-        onScreenCacheLock.unlock()
+        onScreenInFlight = nil
+        onScreenCache = (at: timestamp, windows: windows)
     }
 
     /// Returns the currently cached on-screen window list if it is still fresh within TTL.
@@ -117,12 +124,12 @@ extension AXKernel {
         let finishedAt = CFAbsoluteTimeGetCurrent()
         onScreenCacheLock.lock()
         query.result = fresh
-        if let fresh {
-            onScreenGeneration &+= 1
-            onScreenCache = (at: finishedAt, generation: onScreenGeneration, windows: fresh)
-        }
         if onScreenInFlight === query {
             onScreenInFlight = nil
+            if let fresh {
+                onScreenGeneration &+= 1
+                onScreenCache = (at: finishedAt, windows: fresh)
+            }
         }
         onScreenCacheLock.unlock()
         query.group.leave()
@@ -131,6 +138,8 @@ extension AXKernel {
 
     package static func invalidateOnScreenWindowListCache() {
         onScreenCacheLock.lock()
+        onScreenGeneration &+= 1
+        onScreenInFlight = nil
         onScreenCache = nil
         onScreenCacheLock.unlock()
     }
@@ -143,11 +152,25 @@ extension AXKernel {
     ) -> [CGWindowSnapshot]? {
         let startedAt = CFAbsoluteTimeGetCurrent()
         Trace.Metrics.record(.wsWindowList)
-        guard let raw = CGWindowListCopyWindowInfo(options, relativeTo) else { return nil }
-        let parsed = WindowList.parse(raw)
-        let finishedAt = CFAbsoluteTimeGetCurrent()
+        let generation: UInt64?
         if options.isEmpty && relativeTo == kCGNullWindowID {
-            publishOnScreenWindowList(filterOnScreenNonDesktop(parsed), at: finishedAt)
+            onScreenCacheLock.lock()
+            generation = onScreenGeneration
+            onScreenCacheLock.unlock()
+        } else {
+            generation = nil
+        }
+        func read() -> [CGWindowSnapshot]? {
+            #if DEBUG
+            if let reader = windowListReader { return reader() }
+            #endif
+            guard let raw = CGWindowListCopyWindowInfo(options, relativeTo) else { return nil }
+            return WindowList.parse(raw)
+        }
+        guard let parsed = read() else { return nil }
+        let finishedAt = CFAbsoluteTimeGetCurrent()
+        if let generation {
+            publishOnScreenWindowList(filterOnScreenNonDesktop(parsed), at: finishedAt, generation: generation)
         }
         let elapsed = finishedAt - startedAt
         if elapsed > 0.02 {

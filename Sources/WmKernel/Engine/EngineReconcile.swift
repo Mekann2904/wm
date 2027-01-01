@@ -59,6 +59,28 @@ extension Engine {
         return max(0, (viewport / columnWidth).rounded() * columnWidth)
     }
 
+    private func removalsAllowedFast(
+        locations: FlatWindowMap<(monitor: MonitorId, index: Int)>,
+        sessionUnavailable: Bool,
+        isKnown: (WindowId) -> Bool
+    ) -> (allowed: Bool, hasMissing: Bool) {
+        guard catalog.windowServerIDs != nil else { return (false, false) }
+        let totalCount = locations.count
+        guard totalCount > 0 else { return (true, false) }
+        var missing = 0
+        locations.forEach { id, _ in
+            if !isKnown(id) { missing += 1 }
+        }
+
+        let verdict = PresencePolicy.verdict(
+            missing: missing,
+            total: totalCount,
+            sessionUnavailable: missing > 0 && sessionUnavailable,
+            streak: catalog.lastScanVerdict.streak
+        )
+        return (verdict.allowsRemoval, missing > 0)
+    }
+
     private func removalsAllowed(
         locations: WindowLocations,
         sessionUnavailable: Bool,
@@ -414,6 +436,42 @@ extension Engine {
         }
     }
 
+    private func restampDisplaySpacesFast(
+        sessionUnavailable: Bool,
+        locations: FlatWindowMap<(monitor: MonitorId, index: Int)>
+    ) {
+        guard !spaceOfDisplay.isEmpty, !sessionUnavailable else { return }
+        let hasHibernated = !hibernatedWindowIDs.isEmpty
+        let hasSuspended = !suspendedDisplays.isEmpty
+        let monitors = store.monitors
+        let spaces = spaceOfDisplay
+        var healed = 0
+        catalog.fastRecords.forEach { id, record in
+            guard !record.offScreen else { return }
+            if let owner = locations[id], spaces[owner.monitor] == record.spaceID {
+                return
+            }
+            guard !(hasHibernated && hibernatedWindowIDs.contains(id)),
+                !parker.isParked(record.frame, monitors: monitors),
+                !isOverlayRetreatActive(for: id, locations: nil)
+            else { return }
+            let center = Point(
+                x: record.frame.x + record.frame.width / 2,
+                y: record.frame.y + record.frame.height / 2
+            )
+            guard let monitor = store.monitor(at: center, inFrame: true),
+                !(hasSuspended && suspendedDisplays.contains(monitor.id)),
+                let displaySpace = spaces[monitor.id],
+                displaySpace != record.spaceID
+            else { return }
+            record.spaceID = displaySpace
+            healed += 1
+        }
+        if healed > 0 {
+            spaceLog("restamp healed \(healed) tag(s) to their display's space")
+        }
+    }
+
     private func fullReconcileBody(topologyFresh: Bool = false) {
         let t0 = CFAbsoluteTimeGetCurrent()
         defer { commit(at: .event) }
@@ -425,8 +483,9 @@ extension Engine {
             focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
         var touchedMonitors = rehostedDisplays
         touchedMonitors.formUnion(reclaimVisibleSpaceContexts())
-        let locations = placementSnapshot()
-        restampDisplaySpaces(sessionUnavailable: sessionUnavailable, locations: locations)
+        let fastLocations = fastLocationsScratch
+        fillFastPlacementSnapshot(into: fastLocations)
+        restampDisplaySpacesFast(sessionUnavailable: sessionUnavailable, locations: fastLocations)
         let tPreObserve = CFAbsoluteTimeGetCurrent()
         if lastObservedCatalogVersion != catalog.membershipVersion
             || ports.watch.needsObservationSweep(at: tPreObserve)
@@ -436,12 +495,13 @@ extension Engine {
         }
         let tObserve = CFAbsoluteTimeGetCurrent()
 
-        for record in catalog.records.values {
+        let monitors = store.monitors
+        catalog.fastRecords.forEach { _, record in
             if Engine.fullscreenFlagDisagrees(
                 flagged: record.isNativeFullscreen,
                 composited: !record.offScreen,
                 frame: record.frame,
-                monitors: store.monitors
+                monitors: monitors
             ) {
                 probeNativeFullscreen(id: record.windowID, fromBackstop: true)
             }
@@ -450,9 +510,9 @@ extension Engine {
         if !deferred.tilingModeRestores.isEmpty {
             var applied: [WindowId] = []
             for (id, mode) in deferred.tilingModeRestores {
-                guard let record = catalog.records[id] else { continue }
+                guard let record = catalog.fastRecords[id] else { continue }
                 if mode == .writeFailureFloating, record.isFixedSize, record.classification == .tiled,
-                    let location = locations[id],
+                    let location = fastLocations[id],
                     let workspace = workspaceContext(monitorID: location.monitor, index: location.index)?.workspace,
                     workspace.grid.isOn, workspace.floating.removeValue(forKey: id) != nil
                 {
@@ -467,35 +527,40 @@ extension Engine {
             for id in applied { deferred.tilingModeRestores[id] = nil }
         }
         if !deferred.floatingRestores.isEmpty {
-            deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
+            deferred.floatingRestores = deferred.floatingRestores.filter { catalog.fastRecords[$0.key] == nil }
         }
 
-        settleUsesFreshCatalogScan = catalog.windowServerIDs != nil
-        region.settle(now: clock(), changed: true, locations: locations)
-        settleUsesFreshCatalogScan = false
+        if !region.isRegionVacant {
+            settleUsesFreshCatalogScan = catalog.windowServerIDs != nil
+            region.settle(now: clock(), changed: true, locations: fastLocations.toDictionary())
+            settleUsesFreshCatalogScan = false
+        }
         let tRegion = CFAbsoluteTimeGetCurrent()
 
         raiseReservedRegionAboveSolitaryPin()
 
         let listedIDs = catalog.windowServerIDs
+        let fastRecords = catalog.fastRecords
         func isKnown(_ id: WindowId) -> Bool {
-            catalog.records[id] != nil || (listedIDs?.contains(id) == true)
+            fastRecords[id] != nil || (listedIDs?.contains(id) == true)
         }
         var driftDetected = false
         let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired
 
-        let removalCheck = removalsAllowed(
-            locations: locations, sessionUnavailable: sessionUnavailable, isKnown: isKnown)
+        let removalCheck = removalsAllowedFast(
+            locations: fastLocations, sessionUnavailable: sessionUnavailable, isKnown: isKnown)
         var gone = Set<WindowId>()
         if removalCheck.allowed {
             if removalCheck.hasMissing || !catalog.recycledIDs.isEmpty {
                 let hasSuspended = !suspendedDisplays.isEmpty
-                for (id, location) in locations
-                where (!hasSuspended || !suspendedDisplays.contains(location.monitor))
-                    && (catalog.isRecycled(id) || (!isKnown(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
-                    gone.insert(id)
-                    touchedMonitors.insert(location.monitor)
+                fastLocations.forEach { id, location in
+                    if (!hasSuspended || !suspendedDisplays.contains(location.monitor))
+                        && (catalog.isRecycled(id) || (!isKnown(id) && platform.windowServerInfo(id, caller: #function) == nil))
+                    {
+                        gone.insert(id)
+                        touchedMonitors.insert(location.monitor)
+                    }
                 }
             }
             if !sessionUnavailable, !hibernatedWindowIDs.isEmpty {
@@ -518,20 +583,24 @@ extension Engine {
         } else if !sessionUnavailable, listedIDs != nil {
             // The catalog resets its streak when it confirms a mass disappearance.
             for id in catalog.removedIDs where !isKnown(id) {
-                guard let location = locations[id], location.index >= 0,
+                guard let location = fastLocations[id], location.index >= 0,
                     !suspendedDisplays.contains(location.monitor) else { continue }
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
             }
+        }
+        // A confirmed death can precede placement. Release the watch without tearing down a transferred pin.
+        for id in catalog.removedIDs where !gone.contains(id) && !isKnown(id) && fastLocations[id] == nil {
+            ports.watch.forget(window: id)
         }
         for id in gone {
             forgetWindow(id)
             if focusedWindowID == id { focusedWindowID = nil }
         }
 
-        pruneForeignWindows(locations: locations)
+        pruneForeignWindowsFast(locations: fastLocations)
 
-        touchedMonitors.formUnion(recoverUnassignedWindows(locations: locations))
+        touchedMonitors.formUnion(recoverUnassignedWindowsFast(locations: fastLocations))
 
         for monitorID in touchedMonitors {
             pruneEmptyInactiveWorkspaces(on: monitorID)
@@ -665,11 +734,15 @@ extension Engine {
         }
         wanted.formUnion(floatingPlacements().keys)
         var natives: [WindowId: PictureSize] = [:]
+        natives.reserveCapacity(wanted.count)
+        let fastRecords = catalog.fastRecords
+        let applied = appliedBoxes
         for id in wanted {
-            if let record = catalog.records[id] {
+            if let record = fastRecords[id] {
+                let targetFrame = applied[id] ?? record.frame
                 natives[id] = PictureSize(
-                    width: Int(record.frame.width.rounded()),
-                    height: Int(record.frame.height.rounded())
+                    width: Int(targetFrame.width.rounded()),
+                    height: Int(targetFrame.height.rounded())
                 )
             }
         }
@@ -692,6 +765,7 @@ extension Engine {
 
     func pictureWant(_ demand: PictureDemand, slots: [WindowId: PictureSize], stage: PictureStage? = nil) -> PictureWant {
         var cards: [WindowId: PictureCard] = [:]
+        cards.reserveCapacity(demand.wanted.count)
         for id in demand.wanted {
             cards[id] = PictureCard(slot: slots[id], native: demand.natives[id])
         }
@@ -781,6 +855,7 @@ extension Engine {
     /// The pixel box of every card the overview draws, by window; empty where it draws none.
     func captureSlots() -> [WindowId: PictureSize] {
         var sizes: [WindowId: PictureSize] = [:]
+        sizes.reserveCapacity(wantedPictures.count)
         let presented = overviewOpenMonitorID
         let presentedMonitor = presented.flatMap { store.monitor(with: $0) }
         let sidebar = presentedMonitor.map { monitor in

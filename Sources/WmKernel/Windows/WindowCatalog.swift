@@ -212,7 +212,7 @@ public final class WindowCatalog {
         }
         let hasOffScreen = !scan.offScreen.isEmpty
         if hasOffScreen || !scan.seen.isEmpty {
-            for (id, record) in records {
+            fastRecords.forEach { id, record in
                 if hasOffScreen && scan.offScreen.contains(id) {
                     if !record.offScreen {
                         record.offScreen = true

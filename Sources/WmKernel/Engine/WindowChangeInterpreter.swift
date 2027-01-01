@@ -118,7 +118,7 @@ package final class WindowChangeInterpreter {
 
     func interpret(id: WindowId, resized: Bool, retryIfStale: Bool = true) {
         guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record),
-            !engine.slideInFlight else { return }
+            !engine.slideInFlight(forWindow: id) else { return }
         // A fixed-size window cannot have been resized, so a move while the button is down is
         // a drag: lift it and preview from the notification itself, without waiting for the
         // frame observation to return (that query can take hundreds of milliseconds).
@@ -150,7 +150,7 @@ package final class WindowChangeInterpreter {
                 changes.interpret(id: id, resized: trailing)
                 return
             }
-            guard engine.belongsToActiveSpace(record), !engine.slideInFlight, let bounds else { return }
+            guard engine.belongsToActiveSpace(record), !engine.slideInFlight(forWindow: id), let bounds else { return }
             if record.frameObservedAt != observedAt || engine.appliedBoxes[id] != target {
                 if retryIfStale { changes.interpret(id: id, resized: resized, retryIfStale: false) }
                 return
@@ -179,6 +179,15 @@ package final class WindowChangeInterpreter {
 
     func cancelFrameReads(on monitor: MonitorId) {
         frameReads = frameReads.filter { $0.value.monitor != monitor }
+    }
+
+    func cancelGesturesBeforeSaving() {
+        guard hasActiveDrags else { return }
+        for id in dragArmed.union(resizeArmed) {
+            rollbackDrag(id)
+            restoreResizeOrigin(id)
+            windowRemoved(id)
+        }
     }
 
     func shutdown() {
@@ -268,6 +277,7 @@ package final class WindowChangeInterpreter {
                 if dragArmed.remove(id) != nil {
                     Trace.log("drag→resize reclassify id=\(id) notified-moved=\(!resized)")
                     rollbackDrag(id)
+                    engine.clearDropTarget()
                 }
                 if !resizeArmed.contains(id) {
                     Trace.log("resize arm id=\(id) notified-resized=\(resized)")
@@ -569,15 +579,18 @@ package final class WindowChangeInterpreter {
             }
             let joined = liveColumn.enumerated().filter { !savedMembers.contains($0.element) }
             guard let first = anchors.first, let last = anchors.last else {
-                for (_, id) in joined {
-                    Model.insert(&state, id, Insertion(column: nextColumn, slot: 0), policy: policy)
+                for (slot, id) in joined {
+                    let insertion = Insertion(column: nextColumn, slot: slot, vertical: slot > 0)
+                    Model.insert(&state, id, insertion, policy: policy)
                 }
                 nextColumn += 1
                 continue
             }
             for (liveSlot, id) in joined.reversed() {
-                let anchor = anchors.last { $0.liveSlot <= liveSlot } ?? first
-                let slot = max(0, anchor.slot + liveSlot - anchor.liveSlot)
+                // Reverse insertion keeps each run together at its saved boundary.
+                let preceding = anchors.last { $0.liveSlot < liveSlot }
+                let anchor = preceding ?? first
+                let slot = anchor.slot + (preceding == nil ? 0 : 1)
                 Model.insert(&state, id, Insertion(column: anchor.column, slot: slot, vertical: true), policy: policy)
             }
             nextColumn = last.column + 1

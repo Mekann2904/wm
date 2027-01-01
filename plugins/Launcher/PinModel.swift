@@ -12,12 +12,13 @@ struct PinModel {
     private(set) var order: [String]
 
     init(defaults: UserDefaults = .standard) {
-        order = defaults.stringArray(forKey: Self.storageKey) ?? []
+        self.init(order: defaults.stringArray(forKey: Self.storageKey) ?? [])
     }
 
     /// Pure init for tests and previews.
     init(order: [String]) {
-        self.order = order
+        var seen = Set<String>()
+        self.order = order.filter { seen.insert($0).inserted }
     }
 
     func contains(_ path: String) -> Bool {
@@ -35,7 +36,7 @@ struct PinModel {
     /// The app a quick slot activates, addressed by GLOBAL pin order but
     /// resolved against the currently visible entries.
     func quickTarget(slot: Int, visible: [AppEntry]) -> AppEntry? {
-        guard slot >= 0 && slot < order.count else { return nil }
+        guard order.indices.contains(slot), slot < Self.quickSlotCount else { return nil }
         let path = order[slot]
         return visible.first { $0.path == path }
     }
@@ -65,16 +66,15 @@ struct PinModel {
     /// active. Pinned entries sort by pin order, non-pinned keep their scan
     /// order, and a non-empty query bypasses pinning entirely so fuzzy
     /// ranking is intact.
-    static func applyPinning(
+    func applyPinning(
         _ entries: [AppEntry],
-        pinnedOrder: [String],
         rawQuery: String
     ) -> [AppEntry] {
         guard rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return entries
         }
         let rank = Dictionary(
-            uniqueKeysWithValues: pinnedOrder.enumerated().map { ($1, $0) }
+            uniqueKeysWithValues: order.enumerated().map { ($1, $0) }
         )
         return entries.enumerated()
             .sorted { lhs, rhs in

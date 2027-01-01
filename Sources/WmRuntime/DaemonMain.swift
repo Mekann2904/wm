@@ -67,7 +67,6 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let pluginNames: [String]
     let commands: CommandRegistry
     package let input = InputController()
-    var handoverRequested = false
     private var shuttingDown = false
     /// Whether the engine started and the plugins did: a launch that failed before then shuts
     /// down without the restore, the save and the stops.
@@ -248,8 +247,8 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 }
                 return
             }
-            let response = self.perform(request)
-            if request.command == "prepare-restart", self.handoverRequested {
+            let (response, handover) = self.performIPC(request)
+            if handover {
                 self.shutDown(handover: true) {
                     Self.deliver(response, to: respond) { exit(0) }
                 }
@@ -287,6 +286,11 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         case .refusedSuspended(let monitor):
             return .failure("\(command): display \(monitor) is suspended; nothing changed")
         }
+    }
+
+    package func performIPC(_ request: Ipc.Request) -> (response: Ipc.Response, handover: Bool) {
+        let response = perform(request)
+        return (response, response.ok && request.command == CoreCommand.prepareRestart.rawValue)
     }
 
     package func perform(_ request: Ipc.Request) -> Ipc.Response {
@@ -457,8 +461,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
             return answer(engine.setGrid(target, monitorID: monitorID), request.command)
 
         case .prepareRestart:
-            handoverRequested = engine.prepareHandover()
-            return handoverRequested
+            return engine.prepareHandover()
                 ? .success("state on disk; handing over")
                 : .failure("prepare-restart: could not persist state")
 

@@ -46,14 +46,30 @@ func chordTable(_ test: inout SelfTest) {
 }
 
 func holdLayer(_ test: inout SelfTest) {
-    let spec = ProfileHold.makeSpec()
+    let host = FakePluginHost()
+    _ = Feature(context: PluginContext(
+        config: Config(), host: host, settings: .fixture([:], plugin: "input-profile"),
+        stateDirectory: FileManager.default.temporaryDirectory
+    ))
+    test.check(host.chords.count == chordFixture.count && chordFixture.allSatisfy { expected in
+        host.chords.contains {
+            $0.keyCode == expected.keyCode && $0.modifiers == ChordModifiers(flags: expected.flags)
+                && $0.request == expected.request && $0.isEnabled()
+        }
+    }, "initialization registers all enabled profile chords")
+    guard host.holds.count == 1, let spec = host.holds.first else {
+        test.check(false, "initialization registers exactly one hold layer")
+        return
+    }
+    test.check(Set(Feature.commands.map(\.name)).isSuperset(of: ["input-profile:cmd-w", "input-profile:finder"]),
+               "both hold-layer plugin commands are registered")
     test.check(
         spec.keyCode == KeyNames.eisuKeyCode && spec.keyCode == 102 && spec.window == 0.3,
         "the hold is the JIS Eisu key (code 102) with a 0.3 s window"
     )
     test.check(
         spec.request(spec.keyCode) == nil,
-        "the hold key answers no request of its own, so pressing it alone switches the input source on release"
+        "the hold key answers no request of its own"
     )
     for (keyCode, request, label) in [
         (12, Ipc.Request(command: "close"), "Q closes like Command-Q"),

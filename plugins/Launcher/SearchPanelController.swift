@@ -393,16 +393,14 @@ final class SearchPanelController:
         if async {
             guard !rescanning else { return }
             rescanning = true
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let scanningPanel = panel
+            DispatchQueue.global(qos: .userInitiated).async { [weak self, weak scanningPanel] in
                 let scanned = LauncherStore.scan(rootPaths: LauncherStore.standardRootPaths())
-                // A background rescan landing mid-fade would re-render every
-                // row during the open animation. Identical app sets skip the
-                // refresh entirely; changed ones still refresh live.
-                let previousPaths = self?.entries.map(\.path) ?? []
-                let pathsChanged = scanned.map(\.path) != previousPaths
                 DispatchQueue.main.async {
-                    guard let self, self.panel != nil else { return }
+                    guard let self else { return }
                     self.rescanning = false
+                    guard let scanningPanel, self.panel === scanningPanel else { return }
+                    let pathsChanged = !scanned.elementsEqual(self.entries) { $0.path == $1.path }
                     self.entries = scanned
                     self.lastScan = Date()
                     IconLoader.shared.prefetch(paths: scanned.map(\.path))
@@ -420,11 +418,7 @@ final class SearchPanelController:
 
     private func applyFilter(_ rawQuery: String) {
         visible = LauncherStore.filter(entries, rawQuery: rawQuery)
-        visible = PinModel.applyPinning(
-            visible,
-            pinnedOrder: pinModel.order,
-            rawQuery: rawQuery
-        )
+        visible = pinModel.applyPinning(visible, rawQuery: rawQuery)
         selectedIndex = visible.isEmpty ? -1 : 0
         // NOTE: the panel frame deliberately does NOT change here. Resizing
         // on every keystroke is the main source of perceived jank.
@@ -489,7 +483,7 @@ final class SearchPanelController:
         FileHandle.standardError.write(
             Data("[mac-launcher] toggle: visible=\(panel.isVisible) isClosing=\(isClosing)\n".utf8)
         )
-        if panel.isVisible {
+        if panel.isVisible && !isClosing {
             hide()
         } else {
             show()
@@ -668,6 +662,7 @@ final class SearchPanelController:
     }
 
     private func launch(_ entry: AppEntry, action: DesktopAppAction = .start) {
+        guard !isClosing else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         // Every launcher launch must open a NEW window: a plain open of an
         // already-running app only re-activates its existing windows.
@@ -692,7 +687,7 @@ final class SearchPanelController:
     // MARK: Events
 
     private func handleKey(_ event: NSEvent) -> NSEvent? {
-        guard panel.isVisible, field.window === panel else { return event }
+        guard panel.isVisible, !isClosing, field.window === panel else { return event }
         guard let action = LauncherKeyBindings.action(
             keyCode: Int(event.keyCode),
             modifiers: event.modifierFlags
@@ -826,7 +821,8 @@ final class SearchPanelController:
         isMenuUp = false
     }
 
-    @objc private func menuAction(_ sender: NSMenuItem) {
+    @objc func menuAction(_ sender: NSMenuItem) {
+        guard panel != nil, isMenuUp else { return }
         (sender.representedObject as? () -> Void)?()
     }
 

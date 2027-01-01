@@ -615,9 +615,9 @@ WmCore	Model	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteT
 WmCore	Model	plugin	var	WindowRecord.frame	public package(set) var frame: Box
 WmCore	Model	plugin	var	WindowRecord.frameObservedAt	public package(set) var frameObservedAt: CFAbsoluteTime
 WmCore	Model	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
-WmCore	Model	plugin	var	WindowRecord.isNativeFullscreen	public package(set) var isNativeFullscreen = false
+WmCore	Model	plugin	var	WindowRecord.isNativeFullscreen	public package(set) var isNativeFullscreen: Bool
 WmCore	Model	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
-WmCore	Model	plugin	var	WindowRecord.offScreen	public package(set) var offScreen = false
+WmCore	Model	plugin	var	WindowRecord.offScreen	public package(set) var offScreen: Bool
 WmCore	Model	plugin	var	WindowRecord.ownerName	public internal(set) var ownerName: String
 WmCore	Model	plugin	let	WindowRecord.pid	public let pid: pid_t
 WmCore	Model	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?

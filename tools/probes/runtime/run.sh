@@ -35,14 +35,15 @@ for run in 1 2 3; do
   status $?
 done
 
-swiftc -package-name wm -o "$out/probe-r2-deadlock" Sources/WmCore/Support/Trace.swift "$here/r2-deadlock/main.swift" 2>/dev/null || exit 2
+trace_sources=(Sources/WmCore/Model/{Geometry,MonitorInfo}.swift Sources/WmCore/Support/Trace.swift)
+swiftc -package-name wm -o "$out/probe-r2-deadlock" "${trace_sources[@]}" "$here/r2-deadlock/main.swift" || exit 2
 for mode in plain nested; do
   echo "R2  ./probe-r2-deadlock work/r2 $mode   (killed by SIGALRM, exit 142, if still running after 5 s)"
   rm -rf "$out/work/r2-$mode"
   HOME=$out/home limited 5 "$out/probe-r2-deadlock" "$out/work/r2-$mode" "$mode" 2>/dev/null
   status $?
 done
-swiftc -package-name wm -o "$out/probe-r2-count" Sources/WmCore/Support/Trace.swift "$here/r2-count/main.swift" 2>/dev/null || exit 2
+swiftc -package-name wm -o "$out/probe-r2-count" "${trace_sources[@]}" "$here/r2-count/main.swift" || exit 2
 echo "R2  ./probe-r2-count work/r2c"
 rm -rf "$out/work/r2c"
 HOME=$out/home limited 30 "$out/probe-r2-count" "$out/work/r2c"

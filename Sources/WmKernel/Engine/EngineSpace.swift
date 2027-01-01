@@ -561,21 +561,7 @@ extension Engine {
                     workspace.graftedOriginID = nil
                     continue
                 }
-                if let origin = workspace.graftedOriginID {
-                    if usedIDs.insert(origin).inserted {
-                        workspace.id = origin
-                    } else {
-                        let next = max(usedIDs.max() ?? 0, origin) + 1
-                        usedIDs.insert(next)
-                        workspace.id = next
-                    }
-                } else if !usedIDs.insert(workspace.id).inserted {
-                    let next = (usedIDs.max() ?? 0) + 1
-                    usedIDs.insert(next)
-                    workspace.id = next
-                }
-                workspace.graftedFrom = nil
-                workspace.graftedOriginID = nil
+                WorkspaceStore.restoreGraftIdentity(workspace, usedIDs: &usedIDs)
                 taken.append(workspace)
             }
             guard !taken.isEmpty else { continue }
@@ -960,6 +946,31 @@ extension Engine {
             }
         }
         return false
+    }
+
+    func pruneForeignWindowsFast(locations: FlatWindowMap<(monitor: MonitorId, index: Int)>) {
+        guard activeSpaceID != nil else { return }
+        let hasSuspended = !suspendedDisplays.isEmpty
+        let fastRecords = catalog.fastRecords
+        var toPrune: [(id: WindowId, monitor: MonitorId, owner: String)] = []
+        locations.forEach { id, location in
+            guard let record = fastRecords[id],
+                (!hasSuspended || !suspendedDisplays.contains(location.monitor)),
+                !windowAllowed(record, on: location.monitor)
+            else { return }
+            toPrune.append((id, location.monitor, record.ownerName))
+        }
+        guard !toPrune.isEmpty else { return }
+        var touched: Set<MonitorId> = []
+        for item in toPrune {
+            spaceLog("prune id=\(item.id) owner=\(item.owner)")
+            removeWindow(id: item.id)
+            touched.insert(item.monitor)
+            if focusedWindowID == item.id { focusedWindowID = nil }
+        }
+        for monitor in touched {
+            pruneEmptyInactiveWorkspaces(on: monitor)
+        }
     }
 
     package func pruneForeignWindows(locations: WindowLocations? = nil) {

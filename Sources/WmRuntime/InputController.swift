@@ -381,13 +381,17 @@ package final class InputController: InputExtensionClaiming {
         tap = nil
     }
 
+    private static func repeatsWhileHeld(_ request: Ipc.Request) -> Bool {
+        switch CoreCommand(rawValue: request.command) {
+        case .close, .prepareRestart, .reloadConfig: return false
+        case .focus: return request.args.first != "game"
+        default: return request.args.first != "toggle"
+        }
+    }
+
     /// The tap lends the callback its event (+0). Returning it retained leaked one
     /// CGEvent per key, click and pointer sample: 428,376 of them, 435 MB, in a daemon
     /// that had run for a day.
-    static func repeatsWhileHeld(_ request: Ipc.Request) -> Bool {
-        request.args.first != "toggle"
-    }
-
     package static func relay(
         type: CGEventType,
         event: CGEvent,
@@ -510,8 +514,6 @@ package final class InputController: InputExtensionClaiming {
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: flags)) else {
                 return true
             }
-            // A held key repeats; a chord that toggles fires once per press, or the repeats would
-            // toggle it back. The repeat is swallowed like the press.
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, !Self.repeatsWhileHeld(request) {
                 return false
             }

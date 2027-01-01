@@ -24,6 +24,7 @@ func launcherSocketArguments(_ test: inout SelfTest) {
     defer { try? FileManager.default.removeItem(at: root) }
     launcherWriteSocket(root, "mykitty-100", at: Date(timeIntervalSince1970: 1_600_000_000))
     launcherWriteSocket(root, "mykitty-200", at: Date(timeIntervalSince1970: 1_700_000_000))
+    launcherWriteSocket(root, "mykitty-400", at: Date(timeIntervalSince1970: 1_500_000_000))
     launcherWriteSocket(root, "other-300", at: Date(timeIntervalSince1970: 1_800_000_000))
     let newest = root.appendingPathComponent("mykitty-200").path
 
@@ -151,6 +152,18 @@ func launcherSettingsComeThroughTheCursor(_ test: inout SelfTest) {
         "the six keys of [plugin.launcher] are all read"
     )
 
+    for prefix in ["double-tap", "triple-tap"] {
+        for (identifier, argument) in [("com.example", "  "), (" com.example ", "--new")] {
+            let invalid = PluginSettings.fixture([
+                "\(prefix)-bundle-identifier": "\"\(identifier)\"",
+                "\(prefix)-argument": "\"\(argument)\"",
+            ], plugin: "launcher")
+            let parsed = LauncherSettings(invalid)
+            test.check(invalid.report.count == 1 && !parsed.doubleTap.isEnabled && !parsed.tripleTap.isEnabled,
+                       "invalid \(prefix) identifier or empty argument is diagnosed and disabled")
+        }
+    }
+
     let unknown = PluginSettings.fixture(["colour": "\"red\""], plugin: "launcher")
     unknown.line = { ["colour": 4][$0] ?? 0 }
     _ = LauncherSettings(unknown)
@@ -161,6 +174,14 @@ func launcherSettingsComeThroughTheCursor(_ test: inout SelfTest) {
 }
 
 func launcherMemoryBounds(_ test: inout SelfTest) {
+    let controller = SearchPanelController()
+    let item = NSMenuItem()
+    var performed = false
+    item.representedObject = { performed = true }
+    controller.stop()
+    controller.menuAction(item)
+    test.check(!performed, "a menu action delivered after launcher shutdown is ignored")
+
     let top = SearchPanelController.visibleRowRange(
         contentOffsetY: 0,
         viewportHeight: CGFloat(maxVisibleRows) * rowHeight,

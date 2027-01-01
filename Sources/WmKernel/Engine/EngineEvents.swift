@@ -155,6 +155,7 @@ extension Engine: KernelInbox {
                 }
             }
         case .willSleep, .willPowerOff:
+            changes.cancelGesturesBeforeSaving()
             persistState()
         case .didWake, .screensDidWake, .sessionDidBecomeActive:
             sessionSuspended = false

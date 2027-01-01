@@ -837,6 +837,33 @@ extension SelfTest {
         )
     }
 
+    mutating func newSiblingFocusIsNotAnActivationEcho() {
+        let monitor = Self.isolatedDisplay(916, x: 0)
+        var now: CFAbsoluteTime = 1000
+        var config = Config()
+        config.visibleColumns = 3
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor], clock: { now })
+        engine.stateWriter = StateWriter { _ in true }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        func open(_ id: WindowId) {
+            let record = WindowRecord(windowID: id, pid: 994_441, ownerName: "App", title: "",
+                                      classification: .tiled, frame: monitor.frame, createdAt: now)
+            engine.catalog.register(record)
+            workspace.state.columns.append([id])
+        }
+        open(1)
+        open(2)
+        now += 1
+        _ = engine.requestFocus(1)
+        engine.acknowledgeFocusReport(2, acknowledgeWorkspace: true, reveal: false)
+        check(engine.focusedWindowID == 1, "an older sibling is still treated as an activation echo")
+        now += 1
+        open(3)
+        engine.acknowledgeFocusReport(3, acknowledgeWorkspace: true, reveal: false)
+        check(engine.focusedWindowID == 3 && workspace.state.focused == 3,
+              "a new sibling keeps focus inside the previous activation's echo window")
+    }
+
     mutating func activationEchoRules() {
         check(
             FocusArbiter.isEchoReport(reported: 10, intentID: 20, sameApp: true, expired: false),
@@ -1190,6 +1217,75 @@ extension SelfTest {
         check(engine.lastApplied[WindowId(1)] == first && workspace.state.pageGroups.isEmpty
               && workspace.state.nextGroupId == 1,
               "a release on the top edge restores the row and leaves no page group")
+    }
+
+    mutating func exitRestoresLiftedRowsBeforeSaving() {
+        let monitor = Self.isolatedDisplay(916, x: 0)
+        enum Boundary: CaseIterable { case shutdown, handover, sleep, powerOff }
+        for boundary in Boundary.allCases {
+            let engine = Self.engineFixture(monitors: [monitor])
+            var saved: StatePersistence.Snapshot?
+            engine.stateWriter = StateWriter { saved = $0; return true }
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            for id: WindowId in 1...2 {
+                let record = Self.isolatedRecord(id, on: monitor, space: 0)
+                record.offScreen = false
+                engine.catalog.register(record)
+            }
+            workspace.state = WorkspaceState(columns: [[1], [2]], focused: 1)
+            engine.changes.beginDrag(1)
+            engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
+            check(workspace.state.columns == [[2]], "fixture: the first window is lifted")
+            switch boundary {
+            case .handover: check(engine.prepareHandover(), "the handover saves the layout")
+            case .shutdown: engine.shutdownRestore()
+            case .sleep: engine.tell(.willSleep)
+            case .powerOff: engine.tell(.willPowerOff)
+            }
+            engine.stateWriter.wait()
+            check(saved?.monitors.first?.workspaces.first?.state.columns == [[1], [2]]
+                  && !engine.changes.hasActiveDrags,
+                  "\(boundary) saves the original slot and disarms the gesture")
+        }
+    }
+
+    mutating func aCoverBlocksOnlyItsOwnDisplaysDrag() {
+        let a = Self.isolatedDisplay(916, x: 0)
+        let b = Self.isolatedDisplay(917, x: 1000)
+        let engine = Self.engineFixture(monitors: [a, b])
+        let transitions = ScriptedTransitions()
+        engine.transitionExtension = transitions
+        let record = WindowRecord(windowID: 1, pid: 994_441, ownerName: "App", title: "",
+                                  classification: .tiled, frame: a.frame, createdAt: 1, sizing: .fixed)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.store.activeWorkspace(for: a.id)!.state = WorkspaceState(columns: [[1]])
+        Self.scriptedPlatform(of: engine).mouseDown = { true }
+        transitions.armCover(on: b.id)
+        engine.tell(.moved(1))
+        check(engine.changes.isDragging(1), "a cover on B does not swallow the drag on A")
+        engine.changes.cancelContext(on: a.id)
+        transitions.armCover(on: a.id)
+        engine.tell(.moved(1))
+        check(!engine.changes.isDragging(1), "the cover on A suppresses A's own frame events")
+    }
+
+    mutating func resizeCancellationKeepsJoinedRows() {
+        let monitor = Self.isolatedDisplay(916, x: 0)
+        let engine = Self.engineFixture(monitors: [monitor])
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for id: WindowId in 1...4 {
+            engine.catalog.register(Self.isolatedRecord(id, on: monitor, space: 0))
+        }
+        for columns: [[WindowId]] in [[[1, 3, 4, 2]], [[1, 2], [3, 4]]] {
+            workspace.state = WorkspaceState(columns: [[1, 2]], focused: 1)
+            engine.relayout(monitor: monitor, animated: false)
+            engine.changes.beginResize(1)
+            workspace.state.columns = columns
+            engine.changes.cancelContext(on: monitor.id)
+            check(workspace.state.columns == columns,
+                  "resize cancellation preserves joined rows: expected \(columns), got \(workspace.state.columns)")
+        }
     }
 
     mutating func aWindowOpenedDuringAResizeKeepsTheColumnItJoined() {

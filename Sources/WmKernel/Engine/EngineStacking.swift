@@ -215,12 +215,7 @@ extension Engine {
         for snapshot in snapshots {
             guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != ownPID
             else { continue }
-            guard reached.contains(where: {
-                $0.id != snapshot.id
-                    && StackingPass.sharesDisplay(snapshot.bounds, with: $0.frame, monitors: monitors)
-            }) else { continue }
             let known = catalog.records[snapshot.id]
-            records[snapshot.id] = known
             let systemPrompt: Bool
             if let tiled = known?.isTiled {
                 guard !tiled else { continue }
@@ -235,6 +230,12 @@ extension Engine {
                 guard systemPrompt else { continue }
                 sawSystemPrompt = true
             }
+            // Prompt presence is global; only the raise is scoped to the displays reached.
+            guard reached.contains(where: {
+                $0.id != snapshot.id
+                    && StackingPass.sharesDisplay(snapshot.bounds, with: $0.frame, monitors: monitors)
+            }) else { continue }
+            records[snapshot.id] = known
             frontToBack.append(
                 StackingPass.Surface(id: snapshot.id, pid: snapshot.pid, tiled: false, systemPrompt: systemPrompt))
         }

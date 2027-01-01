@@ -279,6 +279,16 @@ extension SelfTest {
     /// An overview click while browsing a solitary pin goes into the pin; the
     /// provider may follow the click into a workspace it does not pin yet.
     mutating func solitaryPinOverviewCommitRules() {
+        let display = Self.isolatedDisplay(931, x: 0)
+        let local = SolitaryFixture(config: Config(), monitor: display, windows: [1, 2], columns: [[1, 2]])
+        local.engine.stateWriter = StateWriter { _ in true }
+        let provider = local.solitary(local.workspaces[0], window: 1)
+        let address = Self.workspaceAddress(local.engine, display.id, 0)
+        check(local.engine.overviewDrop(id: 1, into: address, contentPoint: Point(x: 700, y: 250)),
+              "fixture: an overview drop can reorder a pinned window on its own workspace")
+        check(provider.carried.isEmpty && provider.released.isEmpty && provider.pin?.window == 1,
+              "a local overview reorder neither transfers nor releases the pin")
+
         let monitor = MonitorInfo(
             id: 1,
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),

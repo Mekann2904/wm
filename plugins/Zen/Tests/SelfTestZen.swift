@@ -184,6 +184,12 @@ func zenStateRules(_ test: inout SelfTest) {
     pins.setFill(.on, for: pins.pin(in: workspaces[0], monitor: monitor)!, in: workspaces[0], monitor: monitor)
     test.check(pins.frame(for: pins.pin(in: workspaces[0], monitor: monitor)!, in: workspaces[0], monitor: monitor, area: Box())
                == Box(x: 10, y: 10, width: 980, height: 780), "a filled target takes the whole area")
+    let relayoutsBefore = made.host.relayouts.count
+    test.check(pins.selected(1, pin: pins.pin(in: workspaces[0], monitor: monitor)!, in: workspaces[0], monitor: monitor)
+               && pins.frame(for: pins.pin(in: workspaces[0], monitor: monitor)!, in: workspaces[0], monitor: monitor, area: Box())
+                   == Box(x: 10, y: 10, width: 980, height: 780)
+               && made.host.relayouts.count == relayoutsBefore,
+               "selecting the filled target again keeps it filled and relayouts nothing")
 
     let fresh = FakePluginHost()
     fresh.monitors = [monitor]

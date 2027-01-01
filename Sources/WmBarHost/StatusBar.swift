@@ -33,6 +33,10 @@ package final class BarController {
     private var screenObserver: NSObjectProtocol?
 
     private var popup: PopupPanel?
+    /// Whether a popup is on screen, the centre items' screen frames and the bar views, for suites.
+    package var isPopupOpen: Bool { popup != nil }
+    package var centreScreenFrames: [NSRect] { centerScreenFrames }
+    package var barPanelViews: [BarPanelView] { panels.map(\.view) }
     private var clickMonitors: [Any] = []
     private var centerScreenFrames: [NSRect] = []
     private var watchTimer: Timer?
@@ -43,7 +47,7 @@ package final class BarController {
         self.barPlugins = barPlugins
     }
 
-    func start() {
+    package func start() {
         rebuildPanels()
         startPlugins()
 
@@ -58,7 +62,7 @@ package final class BarController {
         installClickDismissMonitors()
     }
 
-    func stop() {
+    package func stop() {
         stopPlugins()
         if let observer = screenObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -135,8 +139,10 @@ package final class BarController {
 
     package func wirePanelView(_ view: BarPanelView, slotIndex index: Int) {
         view.onCenterClicked = { [weak self, weak view] _ in
+            // The watch opens the popup for the press this click is, and the popup then covers
+            // the bar: a click that still reaches this view only opens it.
             guard let self, let view else { return }
-            self.popup != nil ? self.closePopup() : self.openPopup(aroundView: view)
+            self.openPopup(aroundView: view)
         }
         view.onCenterFrameChanged = { [weak self, weak view] localFrame in
             self?.storeCenterFrame(localFrame, of: view, slotIndex: index)
@@ -372,7 +378,7 @@ package final class BarController {
         ensureWatchActive()
     }
 
-    private func closePopupKeepWatch() {
+    package func closePopupKeepWatch() {
         popup?.view.removeBarItems()
         popup?.orderOut(nil)
         popup?.close()

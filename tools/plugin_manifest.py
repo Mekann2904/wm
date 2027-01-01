@@ -31,7 +31,7 @@ import tempfile
 MANIFEST = "plugin.json"
 SUITE_DIRECTORY = "Tests"
 KEYS = ("entry",)
-IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MISSING = ("%s has no %s; a plugin names the entry type of each half there "
            "(docs/development.md, Writing a plugin)")
 
@@ -75,7 +75,7 @@ def manifest(directory):
     if not isinstance(entry, dict) or set(entry) - {"daemon", "bar"}:
         raise SystemExit("%s: entry is an object of `daemon` and `bar`, each a type name or null" % label)
     for half, value in entry.items():
-        if value is not None and (not isinstance(value, str) or not IDENTIFIER.match(value)):
+        if value is not None and (not isinstance(value, str) or not IDENTIFIER.fullmatch(value)):
             raise SystemExit("%s: entry.%s is %r; it is a type name or null" % (label, half, value))
     if entry.get("daemon") is None and entry.get("bar") is None:
         raise SystemExit("%s: entry declares no half; a plugin has a daemon half, a bar half or both" % label)
@@ -166,6 +166,8 @@ def self_test():
               "/New/plugin.json names frameworks" in refuses(lambda: manifest_of({"entry": {}, "frameworks": []})))
         check("a manifest with no half is refused", "declares no half" in refuses(lambda: manifest_of({"entry": {"daemon": None, "bar": None}})))
         check("an entry that is not a type name is refused", "entry.daemon is" in refuses(lambda: manifest_of({"entry": {"daemon": "Not A Type", "bar": None}})))
+        check("an entry with a trailing newline is refused",
+              "entry.daemon is" in refuses(lambda: manifest_of({"entry": {"daemon": "Feature\n"}})))
         check("a file that is not JSON is refused", "is not JSON" in refuses(lambda: write(MANIFEST, "{") or manifest(new)))
         manifest_of({"entry": {"daemon": "Main", "bar": "Strip"}})
         check("the entry type names are the manifest's", entry(new) == ("Main", "Strip"))

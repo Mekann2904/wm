@@ -14,6 +14,51 @@ extension SelfTest {
         tickRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
+        centreClickRules()
+    }
+
+    private mutating func centreClickRules() {
+        guard !NSScreen.screens.isEmpty else { return }
+        final class CentrePlugin: BarPlugin {
+            init(context: BarContext) {}
+            func start() {}
+            func stop() {}
+            func makeItem(for slot: BarSlot) -> (any BarItem)? {
+                switch slot {
+                case .center: FixtureItem(120)
+                case .body: FixtureItem(456)
+                default: nil
+                }
+            }
+        }
+        let controller = BarController(
+            barPlugins: [("centre", CentrePlugin(context: BarContext(settings: .fixture([:], plugin: "centre"))))]
+        )
+        controller.start()
+        defer { controller.closePopupKeepWatch(); controller.stop() }
+        SelfTest.drainMainQueue()
+        controller.barPanelViews.forEach { $0.layoutSubtreeIfNeeded() }
+        guard let frame = controller.centreScreenFrames.first(where: { $0 != .zero }),
+            let view = controller.barPanelViews.first, let window = view.window
+        else {
+            check(false, "the bar places the centre item on this display")
+            return
+        }
+        let centre = NSPoint(x: frame.midX, y: frame.midY)
+        // The watch sees the press before the window server delivers the same mouseDown to the view.
+        controller.stepWatch(pressed: true, rightPressed: false, at: centre)
+        let opened = controller.isPopupOpen
+        let local = NSPoint(x: centre.x - window.frame.minX, y: centre.y - window.frame.minY)
+        if let event = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: local, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ) {
+            view.mouseDown(with: event)
+        }
+        check(
+            opened && controller.isPopupOpen,
+            "one press on the centre item opens the popup and the view's own mouseDown leaves it open (opened \(opened), open after the click \(controller.isPopupOpen))"
+        )
     }
 
     private mutating func defaultGeometryRules() {

@@ -65,13 +65,8 @@ extension SpaceSight {
         return true
     }
 
-    package static func memoValid(
-        _ cached: (at: CFTimeInterval, key: String, value: Snapshot?)?,
-        key: String,
-        now: CFTimeInterval
-    ) -> Bool {
-        guard let cached else { return false }
-        return cached.key == key && now - cached.at < snapshotMemoTTL
+    package static func memoValid(at timestamp: CFTimeInterval, now: CFTimeInterval) -> Bool {
+        (0..<snapshotMemoTTL).contains(now - timestamp)
     }
 
     #if DEBUG
@@ -93,7 +88,7 @@ extension SpaceSight {
     package static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
         let now = CFAbsoluteTimeGetCurrent()
         snapshotMemoLock.lock()
-        if let cached = snapshotMemo, now - cached.at < snapshotMemoTTL,
+        if let cached = snapshotMemo, memoValid(at: cached.at, now: now),
             monitorsMatch(monitors, cached.monitors)
         {
             let value = cached.value

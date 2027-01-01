@@ -18,6 +18,8 @@ package final class WindowElements {
 
     private let lock = UnfairLock()
     private var elements: [Key: Entry] = [:]
+    private var nextWalk: UInt64 = 0
+    private var walks: [UInt64: Key] = [:]
     private var lastHit: (key: Key, element: AXUIElement)?
     private var pidsByWindow: [WindowId: [pid_t]] = [:]
     private var windowsByPid: [pid_t: Set<WindowId>] = [:]
@@ -41,7 +43,14 @@ package final class WindowElements {
         let defaultTimeout = InteractionLatencyPolicy.axMessagingTimeoutSeconds
         AXKernel.applyMessagingTimeout(element, seconds: defaultTimeout)
         lock.lock()
-        let key = Key(windowID: windowID, pid: pid)
+        storeLocked(element, key: Key(windowID: windowID, pid: pid))
+        lock.unlock()
+    }
+
+    private func storeLocked(_ element: AXUIElement, key: Key) {
+        let windowID = key.windowID
+        let pid = key.pid
+        let defaultTimeout = InteractionLatencyPolicy.axMessagingTimeoutSeconds
         if elements.updateValue(Entry(element: element, timeout: defaultTimeout), forKey: key) == nil {
             if pidsByWindow[windowID]?.contains(pid) != true {
                 pidsByWindow[windowID, default: []].append(pid)
@@ -49,7 +58,6 @@ package final class WindowElements {
             windowsByPid[pid, default: []].insert(windowID)
         }
         lastHit = (key, element)
-        lock.unlock()
     }
 
     /// The held element alone: the frame path reads this and never walks for one.
@@ -106,15 +114,33 @@ package final class WindowElements {
 
     /// The held element, or one fresh walk for this key, held for the reads that can wait.
     package func element(windowID: WindowId, pid: pid_t) -> AXUIElement? {
-        if let hit = cached(windowID: windowID, pid: pid) { return hit }
-        guard let element = load(windowID, pid) else { return nil }
-        remember(element, windowID: windowID, pid: pid)
-        return element
+        let key = Key(windowID: windowID, pid: pid)
+        lock.lock()
+        if let hit = elements[key] {
+            lock.unlock()
+            return hit.element
+        }
+        nextWalk &+= 1
+        let ticket = nextWalk
+        walks[ticket] = key
+        lock.unlock()
+
+        let loaded = load(windowID, pid)
+        if let loaded {
+            AXKernel.applyMessagingTimeout(loaded, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        guard walks.removeValue(forKey: ticket) != nil else { return nil }
+        if let current = elements[key] { return current.element }
+        if let loaded { storeLocked(loaded, key: key) }
+        return loaded
     }
 
     /// Drops the window's element from every application.
     package func forget(window id: WindowId) {
         lock.lock()
+        for (ticket, key) in walks where key.windowID == id { walks[ticket] = nil }
         if lastHit?.key.windowID == id { lastHit = nil }
         if let pids = pidsByWindow.removeValue(forKey: id) {
             for pid in pids {
@@ -133,6 +159,7 @@ package final class WindowElements {
     /// Drops every window element of the application `pid`.
     package func forget(pid: pid_t) {
         lock.lock()
+        for (ticket, key) in walks where key.pid == pid { walks[ticket] = nil }
         if lastHit?.key.pid == pid { lastHit = nil }
         if let ids = windowsByPid.removeValue(forKey: pid) {
             for id in ids {

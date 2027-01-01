@@ -17,6 +17,7 @@ enum LauncherStoreSelfTest {
         let fileManager = FileManager.default
         let root = (NSTemporaryDirectory() as NSString)
             .appendingPathComponent("mac-launcher-selftest-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(atPath: root) }
         let userApps = root + "/user/Applications"
         let systemApps = root + "/system/Applications"
 
@@ -42,6 +43,7 @@ enum LauncherStoreSelfTest {
 
         let kittyPath = makeBundle(userApps, name: "Kitty", bundleIdentifier: "io.kitty")
         makeBundle(systemApps, name: "Kitty (old)", bundleIdentifier: "io.kitty") // duplicate id
+        makeBundle(userApps, name: "Fallback", bundleName: "archive")
         let terminalPath = makeBundle(systemApps, name: "Terminal", nested: "Utilities")
         makeBundle(systemApps, name: "Notes", displayName: "メモ", bundleIdentifier: nil)
         makeBundle(userApps, name: "NoPlist", displayName: nil, bundleName: nil, bundleIdentifier: nil)
@@ -52,6 +54,8 @@ enum LauncherStoreSelfTest {
         let names = entries.map(\.name)
         let paths = entries.map(\.path)
 
+        check(names.contains("archive"), "CFBundleName wins over file name when display name is absent")
+        check(!fileManager.fileExists(atPath: userApps + "/NoPlist.app/Contents/Info.plist"), "fallback fixture has no plist")
         // Nested bundles are discovered.
         check(paths.contains(terminalPath), "scan finds nested Utilities bundle")
         // Earlier roots win on duplicate bundle identifiers.
@@ -66,12 +70,13 @@ enum LauncherStoreSelfTest {
 
         // Empty query shows everything.
         check(LauncherStore.filter(entries, rawQuery: "").count == entries.count, "empty query lists all apps")
+        check(LauncherStore.filter(entries, rawQuery: " \n").count == entries.count, "blank query preserves all apps")
         // Subsequence filtering.
         let filtered = LauncherStore.filter(entries, rawQuery: "ter")
         check(filtered.first?.path == terminalPath, "query 'ter' ranks Terminal first")
         check(LauncherStore.filter(entries, rawQuery: "zzz").isEmpty, "non-matching query returns empty")
         // Width-insensitive matching for Japanese environments.
-        check(LauncherStore.filter(entries, rawQuery: "メ").contains { $0.name == "メモ" }, "kana names match after width folding")
+        check(LauncherStore.filter(entries, rawQuery: "ﾒ").contains { $0.name == "メモ" }, "kana names match after width folding")
         // Prefix beats infix.
         let prefixScore = LauncherStore.fuzzyScore(text: "kitty", query: "k")
         let infixScore = LauncherStore.fuzzyScore(text: "akitty", query: "k")

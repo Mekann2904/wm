@@ -126,16 +126,13 @@ package enum WindowScan {
             if !snapshot.onScreen {
                 offScreen.insert(id)
             }
-            guard snapshot.layer == 0,
-                snapshot.pid != ownPID,
-                snapshot.pid > 0
-            else { continue }
+            guard snapshot.pid != ownPID, snapshot.pid > 0 else { continue }
             if hasKnown && known.contains(id) {
-                if let frame = snapshot.bounds, frame != frames[id] {
+                seen.insert(id)
+                if snapshot.layer == 0, let frame = snapshot.bounds, frame != frames[id] {
                     frameUpdates[id] = frame
                 }
-                seen.insert(id)
-            } else {
+            } else if snapshot.layer == 0 {
                 if hasRemembered, let r = remembered[id], r.pid == snapshot.pid, r.isBlocked(at: observedAt) {
                     continue
                 }

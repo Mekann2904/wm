@@ -127,6 +127,8 @@ extension SelfTest {
     }
 
     mutating func catalogFaults() {
+        aDeadUnplacedRecordStopsObservation()
+        aKnownWindowAboveLayerZeroIsStillPresent()
         partialListingKeepsRecords()
         liveWindowMissingFromTheListingKeepsItsRecord()
         massVanishingHoldsForThreeScansThenForgets()
@@ -138,6 +140,44 @@ extension SelfTest {
         rebuildLeavesTheWindowsOfOtherSpacesAlone()
         destroyedThenCreatedForOneIdLeavesOneRow()
         displayDetachedInsideAScanAdoptsNothing()
+    }
+
+    private mutating func aDeadUnplacedRecordStopsObservation() {
+        let monitor = Self.isolatedDisplay(923, x: 922_000)
+        let id: WindowId = 1_610_355
+        let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_602_000)
+        let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        let record = Self.catalogRecord(id, world, title: "unplaced")
+        record.spaceID = 9
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.catalog.register(record)
+        let watch = Self.scriptedWatch(of: engine)
+        check(engine.assignment(of: id) == nil && watch.forgotten.isEmpty,
+              "fixture: the record has no placement")
+        world.kill([id])
+        world.listing = []
+        engine.fullReconcile()
+        check(engine.catalog.records[id] == nil && watch.forgotten == [id],
+              "a dead unplaced record releases its observation on the confirming scan")
+    }
+
+    private mutating func aKnownWindowAboveLayerZeroIsStillPresent() {
+        let monitor = Self.isolatedDisplay(924, x: 0)
+        let id: WindowId = 1_610_356
+        let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_602_000)
+        let record = Self.catalogRecord(id, world, title: "always on top")
+        let snapshots = [id, id + 1].map {
+            CGWindowSnapshot(id: $0, pid: record.pid, layer: 3, ownerName: nil,
+                             bounds: record.frame, onScreen: true)
+        }
+        let engine = Self.engineFixture(monitors: [monitor], windowList: { _ in snapshots })
+        engine.catalog.register(record)
+        for _ in 0..<5 { engine.catalog.refresh() }
+        check(engine.catalog.records[id] === record && !engine.catalog.lastScanReportedChange,
+              "a listed higher-layer window neither disappears nor keeps the scan busy")
+        check(engine.catalog.records[id + 1] == nil, "a new higher-layer surface is not admitted")
     }
 
     mutating func partialListingKeepsRecords() {

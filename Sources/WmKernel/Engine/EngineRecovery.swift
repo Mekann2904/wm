@@ -2,6 +2,26 @@ import Foundation
 import WmCore
 
 extension Engine {
+    func recoverUnassignedWindowsFast(locations: FlatWindowMap<(monitor: MonitorId, index: Int)>) -> Set<MonitorId> {
+        let hasAdoptions = !deferred.adoptions.isEmpty
+        let heldFromAdoption = hasAdoptions ? Set(deferred.adoptions) : []
+        let hasRegionClaims = !deferred.regionClaims.isEmpty
+        let hasActiveDrags = changes.hasActiveDrags
+        var orphans: [WindowRecord] = []
+        catalog.fastRecords.forEach { id, record in
+            guard locations[id] == nil, record.classification != .unmanaged,
+                !isOwned(id),
+                !regionHolds(id),
+                !(hasAdoptions && heldFromAdoption.contains(id)),
+                !(hasRegionClaims && deferred.regionClaims.contains(id)),
+                layoutExtension?.expectsNewcomer(record) != true,
+                !(hasActiveDrags && (changes.isDragging(id) || changes.isResizing(id))) else { return }
+            orphans.append(record)
+        }
+        guard !orphans.isEmpty else { return [] }
+        return recoverUnassignedWindows(locations: locations.toDictionary())
+    }
+
     package func recoverUnassignedWindows(locations provided: WindowLocations? = nil) -> Set<MonitorId> {
         let locations = provided ?? placementSnapshot()
         let hasAdoptions = !deferred.adoptions.isEmpty
@@ -62,14 +82,15 @@ extension Engine {
         guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
             !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)
+        let records = catalog.fastRecords
         if !minimizedConfirmed.isEmpty {
-            minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
+            minimizedConfirmed = minimizedConfirmed.filter { records[$0]?.offScreen == true }
         }
         if !offScreenChecked.isEmpty {
-            offScreenChecked = offScreenChecked.filter { catalog.records[$0]?.offScreen == true }
+            offScreenChecked = offScreenChecked.filter { records[$0]?.offScreen == true }
         }
         if !minimizedNotices.isEmpty {
-            minimizedNotices = minimizedNotices.filter { catalog.records[$0.key] != nil }
+            minimizedNotices = minimizedNotices.filter { records[$0.key] != nil }
         }
         let workspaces = store.workspaces(for: monitor.id)
         guard workspaces.count > 1 else { return }
@@ -77,7 +98,6 @@ extension Engine {
         let minAge = DragGate.minimumAge * 2
         let monitors = store.monitors
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
-        let records = catalog.fastRecords
         let pubCtx = makeMonitorPublishContext(for: monitor.id)
         let hasActiveGesture = changes.hasActiveDrags
         let hasSuspended = !suspendedDisplays.isEmpty

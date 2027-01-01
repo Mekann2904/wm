@@ -55,12 +55,16 @@ extension OverviewCoordinator {
         let tiled = (host.records[id]?.isTiled ?? false)
 
         var sourceState = WorkspaceState()
+        var sourceGeometry: Geometry?
         if tiled, let originState = source.workspaceState(monitor: origin.monitor, index: origin.index) {
             sourceState = Model.planRemoval(
                 originState,
                 id,
                 policy: source.modelPolicy(on: origin.monitor)
             )
+            if let originMonitor = monitor(with: origin.monitor) {
+                sourceGeometry = source.layoutGeometry(sourceState, monitor: originMonitor)
+            }
         }
 
         if !tiled {
@@ -73,9 +77,11 @@ extension OverviewCoordinator {
                 sourceMonitor: origin.monitor,
                 sourceWorkspaceIndex: origin.index,
                 sourceState: sourceState,
+                sourceGeometry: nil,
                 destinationMonitor: ownerID,
                 destinationWorkspaceIndex: destinationIndex,
                 destinationState: WorkspaceState(),
+                destinationGeometry: nil,
                 previewBox: previewBox
             )
         }
@@ -94,9 +100,11 @@ extension OverviewCoordinator {
             sourceMonitor: origin.monitor,
             sourceWorkspaceIndex: origin.index,
             sourceState: sourceState,
+            sourceGeometry: sourceGeometry,
             destinationMonitor: ownerID,
             destinationWorkspaceIndex: destinationIndex,
             destinationState: plannedState,
+            destinationGeometry: geometry,
             previewBox: previewBox
         )
     }
@@ -229,6 +237,8 @@ extension OverviewCoordinator {
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return }
         source.overviewDrop(id: id, into: slot.address, contentPoint: slot.contentPoint)
         rebuildPlans()
+        lastPlansSignature = plansSignature()
+        lastRefreshFingerprint = currentRefreshFingerprint()
         redrawAll()
         Trace.log("overview drop end id=\(id)")
     }

@@ -1,6 +1,7 @@
 // A kernel for a bench: the bench fixture of tests/Bench.swift as a public fixture, so a
 // plugin's bench builds the same kernel on the public API alone.
 import ApplicationServices
+import CoreVideo
 import Foundation
 import WmCore
 import WmDarwin
@@ -207,6 +208,118 @@ public final class BenchKernel {
     /// The kernel's first full pass over its windows, as the daemon's after it started.
     public func reconcile() {
         engine.fullReconcile()
+    }
+
+    /// Switches visible columns on `monitorID` synchronously for layout/overview benchmarks.
+    package func setColumns(_ count: Int, monitorID: MonitorId) {
+        _ = engine.setColumns(.count(count), monitorID: monitorID)
+    }
+
+    /// Seeds every window in `all` with a thumbnail-format BGRA image inside `DarwinPictures`
+    /// so live-overview benchmarks exercise the real capture + panel paths without ScreenCaptureKit.
+    package func seedOverviewPictures(width: Int, height: Int) {
+        guard let darwin = engine.pictures as? DarwinPictures else { return }
+        let raw = SelfTest.plainImage(width: width, height: height)
+        let formatted = DarwinPictures.downscale(raw, toWidth: width, height: height)
+        darwin.installSeededSnapshots(all.map { ($0, formatted) })
+    }
+
+    /// Stores a freshly sized BGRA image into `id`'s capture and delivers `pictureArrived(id)`
+    /// through the real kernel -> overview arrival path.
+    package func deliverOverviewFrame(_ id: WindowId, image: CGImage) {
+        guard let darwin = engine.pictures as? DarwinPictures,
+            let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
+        else { return }
+        capture.store(image)
+        darwin.imageArrived(id)
+    }
+
+    /// Allocates a reusable 32BGRA `CVPixelBuffer` for live-overview benchmarks so repeated
+    /// frame deliveries do not include test-fixture buffer allocation overhead.
+    package static func makeOverviewPixelBuffer(width: Int, height: Int, fill: UInt8 = 160) -> CVPixelBuffer {
+        SelfTest.pixelFrame(width: width, height: height, fill: fill, rowAlignment: 64)
+    }
+
+    /// Stores a pre-allocated `CVPixelBuffer` into `id`'s `WindowCapture` and delivers
+    /// `imageArrived(id)` through the real kernel -> overview arrival path.
+    @discardableResult
+    package func deliverOverviewPixelBuffer(_ id: WindowId, buffer: CVPixelBuffer) -> (width: Int, height: Int)? {
+        guard let darwin = engine.pictures as? DarwinPictures,
+            let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
+        else { return nil }
+        guard capture.store(buffer) else { return nil }
+        darwin.imageArrived(id)
+        return capture.storedSize
+    }
+
+    /// Stores a `CVPixelBuffer` at `capture`'s current target size (or `sourceSize` if supplied)
+    /// into `id`'s `WindowCapture` and delivers `imageArrived(id)` through the real kernel ->
+    /// overview path. Returns the capture's stored `(width, height)` after delivery.
+    @discardableResult
+    package func deliverOverviewPixelBuffer(
+        _ id: WindowId,
+        sourceSize: (width: Int, height: Int)? = nil,
+        fill: UInt8 = 160
+    ) -> (width: Int, height: Int)? {
+        guard let darwin = engine.pictures as? DarwinPictures,
+            let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
+        else { return nil }
+        let stored = capture.storedSize
+        let srcW = sourceSize?.width ?? stored.width
+        let srcH = sourceSize?.height ?? stored.height
+        guard srcW > 0, srcH > 0 else { return nil }
+        let buffer = SelfTest.pixelFrame(width: srcW, height: srcH, fill: fill, rowAlignment: 64)
+        guard capture.store(buffer) else { return nil }
+        darwin.imageArrived(id)
+        return capture.storedSize
+    }
+
+    /// Returns the `WindowCapture`'s current stored pixel size for `id`.
+    package func captureStoredSize(of id: WindowId) -> (width: Int, height: Int)? {
+        guard let darwin = engine.pictures as? DarwinPictures,
+            let capture = darwin.picture(id) as? DarwinPictures.WindowCapture
+        else { return nil }
+        return capture.storedSize
+    }
+
+    /// Allocates a thumbnail-format BGRA `CGImage` of `(width, height)` for benchmark frame delivery.
+    package static func makeOverviewFrameImage(width: Int, height: Int) -> CGImage {
+        DarwinPictures.downscale(SelfTest.plainImage(width: width, height: height), toWidth: width, height: height)
+    }
+
+    /// Measures `DarwinPictures.WindowCapture.store(_ frame: CVPixelBuffer)` for steady-state
+    /// 1:1 copy (`source == target`) or transient mismatched-size scaling (`source != target`).
+    package static func benchCaptureStore(
+        targetWidth: Int,
+        targetHeight: Int,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        iterations: Int
+    ) -> (p50Us: Double, p95Us: Double) {
+        let capture = DarwinPictures.WindowCapture(
+            windowID: 996_999,
+            pixelWidth: targetWidth,
+            pixelHeight: targetHeight,
+            streamWidth: targetWidth,
+            streamHeight: targetHeight
+        )
+        let frameA = SelfTest.pixelFrame(width: sourceWidth, height: sourceHeight, fill: 140, rowAlignment: 64)
+        let frameB = SelfTest.pixelFrame(width: sourceWidth, height: sourceHeight, fill: 180, rowAlignment: 64)
+        for i in 0..<20 {
+            _ = capture.store((i & 1) == 0 ? frameA : frameB)
+        }
+        var samples: [Double] = []
+        samples.reserveCapacity(iterations)
+        for i in 0..<iterations {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            _ = capture.store((i & 1) == 0 ? frameA : frameB)
+            let t1 = DispatchTime.now().uptimeNanoseconds
+            samples.append(Double(t1 &- t0) / 1_000.0)
+        }
+        samples.sort()
+        let p50 = samples[samples.count / 2]
+        let p95 = samples[min(samples.count - 1, Int(Double(samples.count - 1) * 0.95))]
+        return (p50, p95)
     }
 
     /// How many wallpaper decodes ran, and how many of them on the main thread.

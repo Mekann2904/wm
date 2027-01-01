@@ -354,6 +354,8 @@ package final class Engine {
     var batchScratch: [FrameApplier.BatchWrite] = []
     var observeAppsScratch: [pid_t: [WindowId]] = [:]
     var observeSinglePidScratch: [WindowId] = []
+    let fastLocationsScratch = FlatWindowMap<(monitor: MonitorId, index: Int)>()
+    var sortedCatalogIDsCache: (version: UInt64, ids: [WindowId]) = (UInt64.max, [])
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
         let previous = lastLayoutBoxOwners[monitor.id]
@@ -707,6 +709,7 @@ package final class Engine {
     }
 
     public func shutdownRestore() {
+        changes.cancelGesturesBeforeSaving()
         persistStateNow()
         reconcileTimer?.invalidate()
         spaceChangeConfirmTimer?.invalidate()
@@ -1125,7 +1128,7 @@ package final class Engine {
     package func relayoutAll(animated: Bool) {
         applier.withCoalescedBatches {
             for monitor in store.monitors {
-                relayout(monitor: monitor, animated: animated)
+                relayoutInternal(monitor: monitor, animated: animated, refreshCapture: false)
                 parkInactiveWorkspaces(on: monitor)
             }
         }
@@ -1133,13 +1136,23 @@ package final class Engine {
     }
 
     package func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = [], opening: Set<WindowId> = []) {
+        relayoutInternal(monitor: monitor, animated: animated, snap: snap, opening: opening, refreshCapture: true)
+    }
+
+    func relayoutInternal(
+        monitor: MonitorInfo,
+        animated: Bool,
+        snap: Set<WindowId> = [],
+        opening: Set<WindowId> = [],
+        refreshCapture: Bool
+    ) {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
         publishLayout(monitor: monitor, animated: animated, snap: snap, opening: opening)
         region.layoutPublished(on: monitor)
         raiseReservedRegionAboveSolitaryPin()
-        if overlay?.isOpen == true {
+        if refreshCapture, overlay?.isOpen == true {
             refreshCaptureWanted()
         }
     }
@@ -1186,7 +1199,7 @@ package final class Engine {
         removeWindow(id: id)
     }
 
-    package func removeWindow(id: WindowId) {
+    package func removeWindow(id: WindowId, preservingPinsIn destination: Workspace? = nil) {
         if let location = tiledAssignment(of: id),
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
         {
@@ -1195,7 +1208,7 @@ package final class Engine {
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }
-            releaseStaleLayoutPins(in: context)
+            if workspace !== destination { releaseStaleLayoutPins(in: context) }
         }
         if let location = floatingAssignment(of: id), location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
@@ -1214,7 +1227,7 @@ package final class Engine {
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }
-            releaseStaleLayoutPins(in: context)
+            if workspace !== destination { releaseStaleLayoutPins(in: context) }
         }
         deferred.tilingModeRestores[id] = nil
         deferred.floatingRestores[id] = nil

@@ -103,6 +103,7 @@ extension Engine {
         let floating = workspace.floating
         let gridOn = workspace.grid.isOn
         let clampArea = gridOn ? tilingArea(for: monitor) : monitor.frame
+        let minParkY = Parker.minimumParkY(for: monitors)
         for (id, savedFrame) in floating {
             if hasPinned && pinnedPlacements[id] != nil { continue }
             if id == pin?.window { continue }
@@ -117,8 +118,8 @@ extension Engine {
             }
             let frame = record.writableFrame(landing)
             let previous = applied.updateValue(frame, forKey: id) ?? record.frame
-            let parked = parkerLocal.isParked(frame, monitors: monitors)
-            let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+            let parked = frame.y >= minParkY && parkerLocal.isParked(frame, monitors: monitors)
+            let wasParked = previous.y >= minParkY && parkerLocal.isParked(previous, monitors: monitors)
             let anchoredRight = !regionVacant && region.regionWindow(id)
             let positionFirst = !parked && !anchoredRight && !wasParked
                 && FrameApplier.positionBeforeSize(
@@ -424,6 +425,7 @@ extension Engine {
         let fastRecords = catalog.fastRecords
         let parkerLocal = parker
         let appliedLocal = appliedBoxes
+        let minParkY = Parker.minimumParkY(for: monitors)
         var resized: [WindowId] = []
         let trackResized = slidesAnimate && abs(workspaceIndex - store.activeWorkspaceIndex(for: monitorID)) == 1
 
@@ -461,7 +463,7 @@ extension Engine {
                     }
                     let frame = record.writableFrame(rawParked)
                     let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
-                    let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                    let wasParked = previous.y >= minParkY && parkerLocal.isParked(previous, monitors: monitors)
                     let anchoredRight = !regionVacant && region.regionWindow(id)
                     localBatch.append(
                         FrameApplier.BatchWrite(

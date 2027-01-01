@@ -59,9 +59,9 @@ extension OverviewCoordinator {
     }
 
     func currentPlan(for monitorID: MonitorId) -> OverviewPlan? {
-        guard let base = plans[monitorID], let monitor = monitor(with: monitorID) else {
-            return nil
-        }
+        guard let base = plans[monitorID] else { return nil }
+        if progress >= 1.0 { return base.finalPlan }
+        guard let monitor = monitor(with: monitorID) else { return nil }
         let origin = Self.centeredSlot(centeredWorkspaceID[monitorID], in: base.workspaces)
         return OverviewModel.transition(
             base.finalPlan,
@@ -78,6 +78,22 @@ extension OverviewCoordinator {
 
     func captureFrameArrived(id: WindowId) {
         guard isOpen else { return }
+        if isPanelRevealed {
+            var updated = false
+            if let presentedID = openMonitorID, let panel = panels[presentedID] {
+                if let view = panel.contentView as? OverlayView, view.updateCardImage(for: id) {
+                    updated = true
+                }
+            } else {
+                for panel in panels.values {
+                    if let view = panel.contentView as? OverlayView, view.updateCardImage(for: id) {
+                        updated = true
+                    }
+                }
+            }
+            if !updated { redrawAll() }
+            return
+        }
         // While the presented panel is still hidden waiting for the reveal gate, avoid scheduling
         // dirty-rect redraws: `revealWhenContentReady` will perform one full draw once ready.
         let awaitingReveal: Bool

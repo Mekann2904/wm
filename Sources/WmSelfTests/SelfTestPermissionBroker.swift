@@ -44,6 +44,11 @@ extension SelfTest {
             PermissionBroker.describe = system.2
             PermissionBroker.revealHostApp = system.3
         }
+        let guidance = PermissionBroker.line(for: .accessibility)
+        PermissionHost.install()
+        let installed = PermissionBroker.line(for: .accessibility)
+        check(installed == guidance || installed.contains("accessibility is missing for "),
+              "installed guidance names the broker or keeps the unhosted fallback")
         PermissionBroker.check = { _ in false }
         PermissionBroker.ask = { $0 == .screenRecording }
         PermissionBroker.describe = { "\($0.rawValue) from the script" }

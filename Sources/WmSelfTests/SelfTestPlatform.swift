@@ -455,16 +455,23 @@ extension SelfTest {
 
     mutating func spaceSnapshotMemoRules() {
         let now = CFAbsoluteTimeGetCurrent()
-        check(!SpaceSight.memoValid(nil, key: "k", now: now),
-              "an empty memo never serves")
-        let fresh = (at: now - 0.01, key: "k", value: Optional<SpaceSight.Snapshot>.none)
-        check(SpaceSight.memoValid(fresh, key: "k", now: now),
-              "a fresh matching memo serves")
-        check(!SpaceSight.memoValid(fresh, key: "other", now: now),
-              "a monitor-fingerprint change re-decodes")
-        let stale = (at: now - 0.06, key: "k", value: Optional<SpaceSight.Snapshot>.none)
-        check(!SpaceSight.memoValid(stale, key: "k", now: now),
+        check(SpaceSight.memoValid(at: now - 0.01, now: now), "a fresh memo serves")
+        check(!SpaceSight.memoValid(at: now + 1, now: now),
+              "a clock rollback invalidates the cached space")
+        check(!SpaceSight.memoValid(at: now - 0.06, now: now),
               "an expired memo re-decodes")
+        #if DEBUG
+        SpaceSight.invalidateSnapshotMemo()
+        defer {
+            SpaceSight.snapshotCopier = nil
+            SpaceSight.invalidateSnapshotMemo()
+        }
+        var reads = 0
+        SpaceSight.snapshotCopier = { reads += 1; return nil }
+        _ = SpaceSight.snapshot([Self.isolatedDisplay(1, x: 0)])
+        _ = SpaceSight.snapshot([Self.isolatedDisplay(1, x: 1000)])
+        check(reads == 2, "an empty memo and a changed monitor frame both require a copy")
+        #endif
     }
 
     mutating func overviewCaptureDrainWaitsForStopAcknowledgement() {
@@ -1154,6 +1161,39 @@ extension SelfTest {
         )
     }
 
+    mutating func ipcAcceptsTheExactLineLimit() {
+        var sockets: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else {
+            check(false, "IPC fixture socketpair succeeds")
+            return
+        }
+        defer { close(sockets[1]) }
+        var commands: [String] = []
+        let server = Ipc.Server { request, _ in commands.append(request.command) }
+        let client = sockets[1]
+        let writer = DispatchWorkItem {
+            let request = Data(#"{"command":"status","args":[]}"#.utf8)
+            var data = request
+            data.append(Data(repeating: 32, count: (1 << 20) - request.count))
+            data.append(10)
+            data.append(request)
+            data.append(10)
+            data.withUnsafeBytes { bytes in
+                var sent = 0
+                while sent < bytes.count {
+                    let n = write(client, bytes.baseAddress!.advanced(by: sent), bytes.count - sent)
+                    guard n > 0 else { break }
+                    sent += n
+                }
+            }
+            shutdown(client, SHUT_WR)
+        }
+        DispatchQueue.global().async(execute: writer)
+        server.serve(client: sockets[0])
+        writer.wait()
+        check(commands == ["status", "status"], "the line limit excludes the delimiter and the next request")
+    }
+
     mutating func ipcOversizedLineRejected() {
         var sockets: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else {
@@ -1438,6 +1478,21 @@ extension SelfTest {
     }
 
     mutating func ipcParsing() {
+        let capacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+        check(Ipc.socketAddress(String(repeating: "a", count: capacity - 1)) != nil,
+              "a socket pathname can fill all but the terminating byte")
+        check(Ipc.socketAddress(String(repeating: "a", count: capacity)) == nil
+              && Ipc.socketAddress(String(repeating: "é", count: capacity / 2)) == nil,
+              "oversized socket paths must never alias a truncated UTF-8 prefix")
+
+        let daemon = Self.isolatedDaemon(load: ConfigLoad(), configPath: "")
+        daemon.engine.stateWriter = StateWriter { _ in true }
+        let restart = Ipc.Request(command: "prepare-restart")
+        check(daemon.perform(restart).ok, "a shortcut can prepare a restart")
+        let refused = daemon.performIPC(Ipc.Request(command: "prepare-restart", args: ["bad"]))
+        check(!refused.response.ok && !refused.handover,
+              "a rejected restart cannot inherit an earlier handover")
+        check(daemon.performIPC(restart).handover, "a successful IPC restart requests handover")
         let empty = CommandRegistry()
         check(empty.parse(["status"])?.command == "status", "status parses")
         check(empty.parse(["focus", "left"])?.args == ["left"], "focus parses args")
@@ -1602,6 +1657,32 @@ extension SelfTest {
     /// The edge strip's geometry: a component the panel and the wallpaper share, so its
     /// rules are the kernel's suite's to pin.
     mutating func sidePanelButtonGeometry() {
+        var trackpad: Double = 0
+        var steps = 0
+        for delta in [Double](repeating: 2, count: 20) + [4, 4, 4, 4, 4, 4, 4, 4, 4, 4] {
+            steps += SidePanelButtonController.scrollSteps(
+                deltaY: delta, precise: true, phase: .changed, momentumPhase: [], accumulator: &trackpad
+            )
+        }
+        let began = SidePanelButtonController.scrollSteps(
+            deltaY: 60, precise: true, phase: [.began, .changed], momentumPhase: [], accumulator: &trackpad
+        )
+        let momentum = SidePanelButtonController.scrollSteps(
+            deltaY: 30, precise: true, phase: [], momentumPhase: .changed, accumulator: &trackpad
+        )
+        let reverse = SidePanelButtonController.scrollSteps(
+            deltaY: -45, precise: true, phase: .changed, momentumPhase: [], accumulator: &trackpad
+        )
+        let wheel = SidePanelButtonController.scrollSteps(
+            deltaY: 1, precise: false, phase: [], momentumPhase: [], accumulator: &trackpad
+        )
+        let rest = SidePanelButtonController.scrollSteps(
+            deltaY: 0.3, precise: false, phase: [], momentumPhase: [], accumulator: &trackpad
+        )
+        check(
+            steps == -2 && began == -1 && momentum == 0 && reverse == 1 && wheel == -1 && rest == 0,
+            "a trackpad gesture is one step per 40 pt (two 40 pt runs give 2) and its momentum none, a wheel one step per detent (\(steps) \(began) \(momentum) \(reverse) \(wheel) \(rest))"
+        )
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),
             "pill width equals the inner gap (window-to-window space)"

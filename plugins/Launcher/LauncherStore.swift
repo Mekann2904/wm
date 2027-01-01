@@ -95,7 +95,7 @@ enum LauncherStore {
     }
 
     static func filter(_ entries: [AppEntry], rawQuery: String) -> [AppEntry] {
-        let query = AppEntry.fold(rawQuery).trimmingCharacters(in: .whitespaces)
+        let query = AppEntry.fold(rawQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return entries }
 
         var scored: [(score: Int, entry: AppEntry)] = []

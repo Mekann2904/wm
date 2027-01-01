@@ -442,6 +442,24 @@ extension SelfTest {
         AXKernel.invalidateOnScreenWindowListCache()
         check(AXKernel.freshCachedOnScreenWindowList(now: t0 + 0.001) == nil,
               "invalidateOnScreenWindowListCache clears the shared snapshot immediately")
+        #if DEBUG
+        defer {
+            AXKernel.windowListReader = nil
+            AXKernel.invalidateOnScreenWindowListCache()
+        }
+        let platform = DarwinPlatform()
+        for fullScan in [false, true] {
+            AXKernel.invalidateOnScreenWindowListCache()
+            AXKernel.windowListReader = {
+                AXKernel.invalidateOnScreenWindowListCache()
+                return filtered
+            }
+            let result = fullScan ? AXKernel.windowList() : platform.onScreenWindowList()
+            check(result?.map(\.id) == [1], "a query answers its original caller")
+            check(AXKernel.freshCachedOnScreenWindowList() == nil,
+                  "a pre-invalidation query cannot refill the cache (full scan: \(fullScan))")
+        }
+        #endif
     }
 
     /// The region's widths per display are the kernel's to keep, under the names the state file
@@ -624,6 +642,26 @@ func windowElementsRegistryCheck() -> [String] {
     if registry.cached(windowID: otherID, pid: otherPID) == nil {
         failures.append("registry: forgetting an application leaves another pid's element")
     }
+    for action in ["window", "pid", "replacement", "unrelated"] {
+        var registry: WindowElements!
+        registry = WindowElements { _, _ in
+            switch action {
+            case "window": registry.forget(window: id)
+            case "pid": registry.forget(pid: pid)
+            case "replacement": registry.remember(replacement, windowID: id, pid: pid)
+            default: registry.forget(window: otherID)
+            }
+            return loaded
+        }
+        let answer = registry.element(windowID: id, pid: pid)
+        let cached = registry.cached(windowID: id, pid: pid)
+        let expected: AXUIElement? = action == "replacement" ? replacement : action == "unrelated" ? loaded : nil
+        if answer !== expected || cached !== expected {
+            failures.append("registry: a late lookup must respect an intervening \(action)")
+        }
+        registry = nil
+    }
+
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let answered = DispatchSemaphore(value: 0)

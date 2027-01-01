@@ -111,7 +111,7 @@ change, requiring a stable final 200 ms. Null latency means the transition could
 not be verified. Sampling gaps bound the resolution. Test the analysis with
 `python3 tools/test_perf_observe.py`.
 
-`--bench-overview 2` opens the overview twice on the primary display. `--bench-capture 10 2` streams ten test windows for two seconds. Capture tests need Screen Recording access through [launch-trusted.sh](../tools/launch-trusted.sh).
+`--bench-overview 2` opens the overview twice on the primary display. `--bench-overview-live` runs a deterministic live-rendering and window-move benchmark across 30 windows on two displays (measuring live frame arrivals, idle refreshes, live column resizes, drag previews, cross-workspace drops through 1:1 image verification, capture buffer copy/scaling, and a 30 Hz session). `--bench-capture 10 2` streams ten test windows for two seconds. Capture tests need Screen Recording access through [launch-trusted.sh](../tools/launch-trusted.sh).
 
 ## Writing a plugin
 

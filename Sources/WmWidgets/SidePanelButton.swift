@@ -18,6 +18,35 @@ public final class SidePanelButtonController {
 
     public init() {}
 
+    /// The points of one trackpad step, about one wheel detent.
+    package static let scrollStepPoints: Double = 40
+
+    /// The steps a scroll event turns into: a wheel keeps one step per detent, while a trackpad
+    /// gesture arrives as many small deltas and is accumulated to one step per 40 pt, so a swipe
+    /// is one step, not one per event. The momentum run after a gesture turns nothing. The sign
+    /// follows the view's: scrolling content up moves to the next slot.
+    package static func scrollSteps(
+        deltaY: Double, precise: Bool, phase: NSEvent.Phase, momentumPhase: NSEvent.Phase,
+        accumulator: inout Double
+    ) -> Int {
+        guard deltaY.isFinite else { return 0 }
+        if !precise, phase.isEmpty {
+            return deltaY < -0.5 ? 1 : (deltaY > 0.5 ? -1 : 0)
+        }
+        guard momentumPhase.isEmpty else { return 0 }
+        if phase.contains(.began) || accumulator == 0 || (accumulator < 0) != (deltaY < 0) {
+            accumulator = 0
+        }
+        accumulator += deltaY
+        var steps = 0
+        while abs(accumulator) >= scrollStepPoints {
+            steps += accumulator > 0 ? -1 : 1
+            accumulator += accumulator > 0 ? -scrollStepPoints : scrollStepPoints
+        }
+        if phase.contains(.ended) || phase.contains(.cancelled) { accumulator = 0 }
+        return steps
+    }
+
     var onToggle: (() -> Void)?
     var onScroll: ((Int) -> Void)?
 
@@ -154,12 +183,15 @@ private final class SidePanelButtonView: NSView {
         onToggle?()
     }
 
+    private var scrollAccumulator: Double = 0
+
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY
-        if delta < -0.5 {
-            onScroll?(1)
-        } else if delta > 0.5 {
-            onScroll?(-1)
-        }
+        let steps = SidePanelButtonController.scrollSteps(
+            deltaY: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
+            phase: event.phase, momentumPhase: event.momentumPhase, accumulator: &scrollAccumulator
+        )
+        guard steps != 0 else { return }
+        onScroll?(steps)
     }
+
 }

@@ -3,6 +3,7 @@ import WmCore
 package struct Parker {
     public init() {}
 
+    @inline(__always)
     public func parkedFrame(
         windowSize: (width: Double, height: Double),
         monitor: MonitorInfo,
@@ -32,6 +33,18 @@ package struct Parker {
         monitors: [MonitorInfo]
     ) -> Bool {
         parkedMonitor(of: frame, monitors: monitors) != nil
+    }
+
+    /// Lower bound on `frame.y` for any parked window across `monitors`. Any window with
+    /// `frame.y < minParkY` cannot be parked, avoiding monitor-array loops in hot publication passes.
+    @inline(__always)
+    static func minimumParkY(for monitors: [MonitorInfo]) -> Double {
+        var minY = Double.infinity
+        for m in monitors {
+            let y = m.workArea.y + m.workArea.height - Parker.parkZoneBottomTolerance
+            if y < minY { minY = y }
+        }
+        return minY
     }
 
     /// Whether a display shows the frame as a window: some of it lies inside the work area above
@@ -78,21 +91,24 @@ package struct Parker {
         of frame: Box,
         monitors: [MonitorInfo]
     ) -> MonitorId? {
-        guard let candidate = nearestCorner(of: frame, monitors: monitors),
-            !monitors.contains(where: { $0.id != candidate && Parker.shownOn(frame, monitor: $0) })
-        else { return nil }
+        guard let candidate = nearestCorner(of: frame, monitors: monitors) else { return nil }
+        for m in monitors where m.id != candidate {
+            if Parker.shownOn(frame, monitor: m) { return nil }
+        }
         return candidate
     }
 
     private func nearestCorner(of frame: Box, monitors: [MonitorInfo]) -> MonitorId? {
-        var best: (MonitorId, Double)?
+        var bestID: MonitorId = 0
+        var bestDist = Double.infinity
         for monitor in monitors {
             guard let distance = Parker.cornerDistance(frame, monitor: monitor) else { continue }
-            if best == nil || distance < best!.1 {
-                best = (monitor.id, distance)
+            if distance < bestDist {
+                bestDist = distance
+                bestID = monitor.id
             }
         }
-        return best?.0
+        return bestDist.isFinite ? bestID : nil
     }
 
     // Covers the platform's clamps: 32 points of a borderless window, a titled window's 28-point bar.

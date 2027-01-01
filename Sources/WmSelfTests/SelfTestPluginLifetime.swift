@@ -401,6 +401,9 @@ extension SelfTest {
         check(plugin.pending.count == 1 && answer == nil,
               "the plugin keeps the answer for later (pending \(plugin.pending.count), answer \(String(describing: answer)))")
         guard plugin.pending.count == 1 else { return }
+        let refused = daemon.perform(Ipc.Request(command: "lifetime:later"))
+        check(!refused.ok && plugin.pending.count == 1,
+              "refusing an IPC-only command from a key must not start the plugin's work")
 
         daemon.stopPlugins()
 

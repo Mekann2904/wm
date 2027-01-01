@@ -136,6 +136,14 @@ extension SelfTest {
     }
 
     mutating func configIssuesAreReportedPerLine() {
+        let bom = Config.parse("\u{FEFF}visible-columns = 3")
+        check(bom.issues.isEmpty && bom.config.visibleColumns == 3,
+              "a leading UTF-8 signature does not become part of the first key")
+        check(!Config.parse("[ ]").issues.isEmpty, "whitespace alone cannot name a section")
+        for (first, last) in [("kitty", "'kitty'"), ("'kitty'", "kitty")] {
+            let overrides = Config.parse("[border.corner-radius-overrides]\n\(first) = 5\n\(last) = -2")
+            check(overrides.issues.map(\.line) == [3], "invalid override reports its last assignment: \(last)")
+        }
         let source = "# desktop\nvisible-columns = 3\n\n[layout]\ninner-gap = bogus\n[binds]\ncmd-k = focus left"
         let unix = Config.parse(source)
         let windows = Config.parse(source.replacingOccurrences(of: "\n", with: "\r\n"))

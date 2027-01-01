@@ -231,6 +231,10 @@ package enum StatePersistence {
             else { return "monitor \(monitor.monitorID) has duplicate workspace ids or no active workspace" }
 
             for workspace in monitor.workspaces {
+                guard workspace.id > 0 else { return "invalid workspace id \(workspace.id)" }
+                if let origin = workspace.graftedOriginID, origin <= 0 {
+                    return "workspace \(workspace.id) has invalid graft origin \(origin)"
+                }
                 let shape = Model.layoutShape(workspace.state)
                 guard shape.isEmpty else {
                     return "workspace \(workspace.id) has an empty column or a zero id"

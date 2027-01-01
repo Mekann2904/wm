@@ -786,14 +786,17 @@ extension Engine {
         }
         if workspaces.count > 1 {
             applier.withCoalescedBatches {
-                relayout(monitor: monitor, animated: transitionsAnimate)
+                relayoutInternal(monitor: monitor, animated: transitionsAnimate, refreshCapture: false)
                 // The workspaces not shown take the new column count now, not on the switch that shows them.
                 // The publication may have pruned an empty one, so the active index is read again.
                 parkInactiveWorkspaces(on: monitor)
             }
         } else {
-            relayout(monitor: monitor, animated: transitionsAnimate)
+            relayoutInternal(monitor: monitor, animated: transitionsAnimate, refreshCapture: false)
             parkInactiveWorkspaces(on: monitor)
+        }
+        if overlay?.isOpen == true {
+            refreshCaptureWanted()
         }
         return commit(.applied)
     }

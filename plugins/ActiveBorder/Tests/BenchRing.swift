@@ -107,7 +107,11 @@ enum BenchRing {
     // display frame without a live drag.
     static func runReplay(_ arguments: [String]) -> Int32 {
         var options = RingReplay.Options()
-        if let value = flag(arguments, "--refresh").flatMap(Int.init), value > 0 {
+        if arguments.contains("--refresh") {
+            guard let value = flag(arguments, "--refresh").flatMap(Int.init), (1...1000).contains(value) else {
+                FileHandle.standardError.write(Data("--refresh must be 1...1000 Hz\n".utf8))
+                return 2
+            }
             options.refresh = value
         }
         if let value = flag(arguments, "--notify-ms").flatMap(Double.init) { options.notifyMS = value }
@@ -116,7 +120,13 @@ enum BenchRing {
         }
         if let value = flag(arguments, "--ax-ms").flatMap(Double.init) { options.axMS = value }
         if let value = flag(arguments, "--ax-jitter").flatMap(Double.init) { options.axJitterMS = value }
-        if let value = flag(arguments, "--seconds").flatMap(Double.init) { options.seconds = value }
+        if arguments.contains("--seconds") {
+            guard let value = flag(arguments, "--seconds").flatMap(Double.init), value > 0, value <= 3600 else {
+                FileHandle.standardError.write(Data("--seconds must be positive and at most 3600\n".utf8))
+                return 2
+            }
+            options.seconds = value
+        }
         if let value = flag(arguments, "--seed").flatMap(UInt64.init) { options.seed = value }
         let result = RingReplay.run(options)
         print(
@@ -225,6 +235,10 @@ enum BenchRing {
 /// the screen has room for, and cut where a window above the target meets it. Needs the screen
 /// recording grant, so it runs through `tools/launch-trusted.sh`.
 enum RingEdge {
+    static func exitStatus(failures: Int, checked: Int) -> Int32 {
+        failures == 0 ? (checked == 0 ? 2 : 0) : 1
+    }
+
     static let border = 3.0
     static let screensPath = "/usr/sbin/screencapture"
 
@@ -440,6 +454,7 @@ enum RingEdge {
 
         var failures = 0
         var skipped = 0
+        var checked = 0
         var index = 0
 
         func look(_ name: String, target targetBox: Box, cover coverBox: Box?, glow: Double) {
@@ -521,6 +536,7 @@ enum RingEdge {
                 ok = false
             }
             if panel == nil { ok = false }
+            checked += 1
             if !ok { failures += 1 }
             let shown = panel.map { box -> String in
                 "\(Int(box.x)),\(Int(box.y)),\(Int(box.width)),\(Int(box.height))"
@@ -538,7 +554,7 @@ enum RingEdge {
                 try? FileManager.default.removeItem(atPath: scratch)
                 print("ring-edge summary failed=\(failures) skipped=\(skipped)")
                 fflush(stdout)
-                exit(failures == 0 ? (skipped < 9 ? 0 : 2) : 1)
+                exit(exitStatus(failures: failures, checked: checked))
             }
             let c = cases[index]
             fixture.setGlow(c.glow)

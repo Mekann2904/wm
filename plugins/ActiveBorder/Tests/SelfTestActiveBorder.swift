@@ -43,6 +43,10 @@ extension Feature: PluginSelfTests {
 }
 
 private func pauseRules(_ test: inout SelfTest) {
+    test.check(RingEdge.exitStatus(failures: 0, checked: 0) == 2
+               && RingEdge.exitStatus(failures: 0, checked: 1) == 0
+               && RingEdge.exitStatus(failures: 1, checked: 0) == 1,
+               "ring-edge needs a verified case before reporting success")
     let now: CFAbsoluteTime = 1000
     let a = WindowDecorationSnapshot(focusedWindowID: 7, layoutGeneration: 3, lastInputActivityAt: now)
     test.check(ActiveBorderController.sameMoment(a, a), "the same snapshot is the same moment")
@@ -535,7 +539,12 @@ private func ringClipRendering(_ test: inout SelfTest) {
 private final class FixtureDecorations: WindowDecorationObservation {
     var snapshotValue = WindowDecorationSnapshot()
     var factsValue = WindowDecorationFacts()
-    var frames: [WindowId: Box] = [:]
+    private let frameLock = NSLock()
+    private var storedFrames: [WindowId: Box] = [:]
+    var frames: [WindowId: Box] {
+        get { frameLock.withLock { storedFrames } }
+        set { frameLock.withLock { storedFrames = newValue } }
+    }
     var hovered: WindowId?
     var parked: (Box) -> Bool = { _ in false }
     var frameGate: ((WindowId) -> Void)?
@@ -985,8 +994,10 @@ private func replyGateRules(_ test: inout SelfTest) {
     controller.start()
     defer { controller.stop() }
     func drained(until parked: DispatchSemaphore) -> Bool {
-        for _ in 0..<200 {
+        let deadline = DispatchTime.now() + 2
+        while DispatchTime.now() < deadline {
             if parked.wait(timeout: .now()) == .success { return true }
+            controller.tick()
             SelfTest.drainMainQueue()
         }
         return false
@@ -1001,11 +1012,8 @@ private func replyGateRules(_ test: inout SelfTest) {
         monitors: [monitor], focusedWindowID: second, layoutGeneration: 2,
         layoutBoxes: [first: boxA, second: boxB]
     )
-    var bRing = controller.shownPanelFrame
-    for _ in 0..<200 where bRing == aRing || bRing == nil {
-        SelfTest.drainMainQueue()
-        bRing = controller.shownPanelFrame
-    }
+    controller.tick()
+    let bRing = controller.shownPanelFrame
     test.check(
         bRing != nil && bRing != aRing,
         "late reply: the new target's ring shows while the old query is still out"
@@ -1602,9 +1610,7 @@ extension Feature {
 
         /// Moves the target. The controller reads the new frame at its next poll.
         public func move(_ frame: Box) {
-            var frames = decorations.frames
-            frames[decorations.snapshotValue.focusedWindowID ?? 0] = frame
-            decorations.frames = frames
+            decorations.frames = [decorations.snapshotValue.focusedWindowID ?? 0: frame]
         }
 
         /// What Core Animation says about the ring's two layers right now: the paths they hold,

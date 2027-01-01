@@ -120,13 +120,13 @@ public enum Model {
 
     private static func normalizeShares(_ shares: inout [Double]) {
         guard !shares.isEmpty else { return }
-        let sum = shares.reduce(0) { $0 + (($1 > 0 && $1.isFinite) ? $1 : 0) }
-        if sum <= 1e-9 {
+        let sum = shares.reduce(0, +)
+        guard sum.isFinite, sum > 1e-9, shares.allSatisfy({ $0 > 0 && $0 / sum > 0 }) else {
             shares = Array(repeating: 1.0 / Double(shares.count), count: shares.count)
             return
         }
         for index in shares.indices {
-            shares[index] = shares[index] > 0 && shares[index].isFinite ? shares[index] / sum : 0
+            shares[index] /= sum
         }
     }
 
@@ -372,6 +372,7 @@ public enum Model {
         for index in state.pageGroups.indices where groupContains(state.pageGroups[index], column: columnIndex) {
             var group = state.pageGroups[index]
             let local = columnIndex - group.firstColumn
+            if !group.rowShares.indices.contains(local) { repairGroupShape(state, &group) }
             let reference = insertion.referenceSlot.flatMap {
                 group.rowShares[local].indices.contains($0) ? $0 : nil
             }
@@ -413,6 +414,7 @@ public enum Model {
                     continue
                 }
                 let local = columnIndex - group.firstColumn
+                if !group.rowShares.indices.contains(local) { repairGroupShape(state, &group) }
                 eraseShare(&group.rowShares[local], at: slotIndex)
                 state.pageGroups[groupIndex] = group
             } else if removesColumn && columnIndex < group.firstColumn {

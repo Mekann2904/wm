@@ -309,6 +309,10 @@ extension Engine {
                 var orderIdx = 0
                 var boxesChanged = false
 
+                let minParkY = Parker.minimumParkY(for: monitors)
+                let colWidthAligned = max(1, colWidth.rounded())
+                let areaRight = area.x + area.width
+
                 var x = 0.0
                 for columnIndex in 0..<count {
                     if columnIndex > 0 { x += gap }
@@ -317,21 +321,32 @@ extension Engine {
                     if rowCount > 0 {
                         let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
                         let height = area.height * (available / Double(rowCount))
+                        let heightAligned = max(1, height.rounded())
+                        let colLeft = (x + area.x - viewport).rounded()
+                        let colParked = colLeft + colWidthAligned <= area.x || colLeft >= areaRight
+                        let colParkedBox = colParked
+                            ? parkerLocal.parkedFrame(
+                                windowSize: (colWidthAligned, heightAligned),
+                                monitor: monitor,
+                                corner: corner
+                            )
+                            : Box()
                         var y = 0.0
                         for slot in 0..<rowCount {
                             if slot > 0 { y += gap }
                             let id = column[slot]
-                            let screenBox = Engine.alignBoxPreservingSize(
-                                Box(x: x + area.x - viewport, y: y + area.y, width: colWidth, height: height)
-                            )
-                            let parked = !screenBox.overlaps(area)
-                            let box = parked
-                                ? parkerLocal.parkedFrame(
-                                    windowSize: (screenBox.width, screenBox.height),
-                                    monitor: monitor,
-                                    corner: corner
+                            let box: Box
+                            if colParked {
+                                box = colParkedBox
+                            } else {
+                                box = Box(
+                                    x: colLeft,
+                                    y: (y + area.y).rounded(),
+                                    width: colWidthAligned,
+                                    height: heightAligned
                                 )
-                                : screenBox
+                            }
+                            let parked = colParked
                             if layoutBoxesLocal.updateValue(box, forKey: id) != box {
                                 boxesChanged = true
                             }
@@ -355,7 +370,8 @@ extension Engine {
                                 } else {
                                     let frame = record.writableFrame(box)
                                     let previous = appliedLocal.updateValue(frame, forKey: id) ?? record.frame
-                                    let wasParked = parkerLocal.isParked(previous, monitors: monitors)
+                                    let wasParked = previous.y >= minParkY
+                                        && parkerLocal.isParked(previous, monitors: monitors)
                                     let anchoredRight = !regionVacant && region.regionWindow(id)
                                     let positionFirst = !parked && !anchoredRight
                                         && !wasParked

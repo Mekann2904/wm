@@ -79,7 +79,6 @@ public enum Trace {
     private static let stateLock = UnfairLock()
     private static let ioLock = NSRecursiveLock()
     private static var bytesWritten = 0
-    private static var seededPath: String?
     private static var rotationBlocked = false
     private static var logFD: Int32 = -1
     private static var logFDPath: String?
@@ -138,6 +137,7 @@ public enum Trace {
 
     private static func openLog(_ destination: Destination) -> Bool {
         closeLog()
+        try? FileManager.default.createDirectory(atPath: destination.directory, withIntermediateDirectories: true)
         let fd = open(destination.logPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard fd >= 0 else { return false }
         logFD = fd
@@ -188,14 +188,7 @@ public enum Trace {
     }
 
     private static func writeBytesLocked(_ pointer: UnsafeRawPointer, count: Int, to destination: Destination) {
-        if seededPath != destination.logPath {
-            try? FileManager.default.createDirectory(
-                atPath: destination.directory, withIntermediateDirectories: true
-            )
-            seededPath = destination.logPath
-            if logFDPath != destination.logPath { closeLog() }
-        }
-        if logFD < 0, !openLog(destination) { return }
+        if logFDPath != destination.logPath, !openLog(destination) { return }
         if bytesWritten >= destination.byteCap {
             guard rotate(destination), openLog(destination) else { return }
             var note = "[wm-trace] trace rotated; previous lines are in trace.log.1\n"
@@ -247,7 +240,10 @@ public enum Trace {
             guard active else { return }
         }
         let now = CFAbsoluteTimeGetCurrent()
-        let text = message()
+        var text = message()
+        if text.utf8.contains(10) || text.utf8.contains(13) {
+            text = text.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+        }
         let textCount = text.utf8.count
         let prefixCount = 11 // "[wm-trace] "
         let maxHeader = prefixCount + 32 + 1 // prefix + timestamp + space
@@ -261,8 +257,7 @@ public enum Trace {
             var len = prefixCount + writeTimestamp(now, into: base.advanced(by: prefixCount))
             base[len] = 0x20
             len += 1
-            var mutableText = text
-            mutableText.withUTF8 { utf8 in
+            text.withUTF8 { utf8 in
                 if let src = utf8.baseAddress, utf8.count > 0 {
                     base.advanced(by: len).initialize(from: src, count: utf8.count)
                     len += utf8.count

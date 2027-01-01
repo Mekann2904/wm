@@ -21,6 +21,7 @@ package struct OptionTapWatch {
     var isPressed: Bool { pressedAt != nil }
 
     package mutating func optionPressed(at time: CFAbsoluteTime) {
+        guard !isPressed else { return }
         pressedAt = time
         chordWasUsed = false
     }

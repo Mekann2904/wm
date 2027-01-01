@@ -136,13 +136,14 @@ extension Engine {
 
     public func snapshotForPersistence() -> StatePersistence.Snapshot {
         let hasDeferredFloating = !deferred.floatingRestores.isEmpty
+        let fastRecords = catalog.fastRecords
         func floatingPlacement(id: WindowId, frame: Box,
                                savedDisposition: StatePersistence.FloatingDisposition? = nil) -> StatePersistence.FloatingPlacement? {
             var disposition: StatePersistence.FloatingDisposition
             if let saved = savedDisposition ?? (hasDeferredFloating ? deferred.floatingRestores[id] : nil) {
                 disposition = saved
             } else {
-                guard let record = catalog.records[id] else { return nil }
+                guard let record = fastRecords[id] else { return nil }
                 if record.classification == .tiled {
                     guard let mode = StatePersistence.FloatingDisposition(tilingMode: record.tilingMode) else {
                         return nil
@@ -340,15 +341,23 @@ extension Engine {
             }
         }
 
+        let currentVersion = catalog.membershipVersion
+        if sortedCatalogIDsCache.version != currentVersion {
+            var ids: [WindowId] = []
+            ids.reserveCapacity(fastRecords.count)
+            fastRecords.forEach { id, _ in ids.append(id) }
+            if ids.count > 1 { ids.sort() }
+            sortedCatalogIDsCache = (currentVersion, ids)
+        }
+        let sortedIDs = sortedCatalogIDsCache.ids
+        let applied = appliedBoxes
         var appliedEntries: [StatePersistence.FrameEntry] = []
-        appliedEntries.reserveCapacity(appliedBoxes.count)
-        let fastRecords = catalog.fastRecords
-        appliedBoxes.forEach { id, box in
-            if fastRecords[id] != nil {
+        appliedEntries.reserveCapacity(min(applied.count, sortedIDs.count))
+        for id in sortedIDs {
+            if let box = applied[id] {
                 appliedEntries.append(StatePersistence.FrameEntry(id: id, box: box))
             }
         }
-        if appliedEntries.count > 1 { appliedEntries.sort { $0.id < $1.id } }
 
         return StatePersistence.Snapshot(
             savedAt: clock(),
@@ -362,7 +371,13 @@ extension Engine {
     }
 
     private static func displayKeyed<Value>(_ table: [DisplayIdentity: Value]) -> [String: Value]? {
-        table.isEmpty ? nil : Dictionary(uniqueKeysWithValues: table.map { ($0.key.value, $0.value) })
+        guard !table.isEmpty else { return nil }
+        var result: [String: Value] = [:]
+        result.reserveCapacity(table.count)
+        for (key, value) in table {
+            result[key.value] = value
+        }
+        return result
     }
 
     struct PersistFingerprint: Equatable {
@@ -768,6 +783,7 @@ extension Engine {
     @discardableResult
     public func prepareHandover() -> Bool {
         defer { commit(at: .command) }
+        changes.cancelGesturesBeforeSaving()
         askOverlay { $0.close(immediate: true) }
         guard !platform.sessionIsBlind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology

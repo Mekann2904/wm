@@ -236,9 +236,13 @@ private func clockItemRules(_ test: inout SelfTest) {
 enum BenchClock {
     static func run(_ arguments: [String]) -> Int32 {
         var iterations = 200
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
+        if let flag = arguments.firstIndex(of: "--iterations") {
+            guard arguments.count > flag + 1, let value = Int(arguments[flag + 1]),
+                (1...100_000).contains(value)
+            else {
+                FileHandle.standardError.write(Data("--iterations must be 1...100000\n".utf8))
+                return 2
+            }
             iterations = value
         }
         let item = CalendarItem()
@@ -280,7 +284,6 @@ enum BenchClock {
         var labels: [Double] = [], refreshes: [Double] = [], draws: [Double] = [], arrows: [Double] = []
         var moment = Date()
         var errors = 0
-        var steps = 0
         var pixels = 0
         for index in 0..<(iterations + 20) {
             let labelStart = now()
@@ -297,17 +300,16 @@ enum BenchClock {
                 let arrowStart = now()
                 item.press(.left, at: NSPoint(x: 495, y: 310))
                 item.press(.left, at: NSPoint(x: 410, y: 310))
-                arrows.append(micros(arrowStart))
-                steps += 1
+                if index >= 20 { arrows.append(micros(arrowStart)) }
                 if item.month != CalendarItem.currentMonth() { errors += 1 }
             }
             if index == 20 { pixels = inked() }
+            moment = moment.addingTimeInterval(1)
             guard index >= 20 else { continue }
             labels.append(Double(refreshStart - labelStart) / 1_000)
             refreshes.append(Double(drawStart - refreshStart) / 1_000)
             draws.append(Double(drawEnd - drawStart) / 1_000)
             if label.count != 19 { errors += 1 }
-            moment = moment.addingTimeInterval(1)
         }
         print(
             String(

@@ -6,7 +6,8 @@ package final class FocusArbiter {
 
     private struct Intent {
         var id: WindowId
-        var deadline: CFAbsoluteTime
+        let issuedAt: CFAbsoluteTime
+        var deadline: CFAbsoluteTime { issuedAt + FocusArbiter.intentWindow }
         var retries: Int
         let monitor: MonitorId?
     }
@@ -137,7 +138,7 @@ package final class FocusArbiter {
         let resolvedLocation = location ?? engine.assignment(of: id)
         intent = Intent(
             id: id,
-            deadline: engine.clock() + FocusArbiter.intentWindow,
+            issuedAt: engine.clock(),
             retries: 2,
             monitor: monitorID ?? resolvedLocation?.monitor ?? engine.spaceMonitor(for: record)?.id
         )
@@ -251,7 +252,12 @@ package final class FocusArbiter {
             intent = nil
             return false
         }
-        let sameApp = engine.catalog.records[id]?.pid == engine.catalog.records[current.id]?.pid
+        let reported = engine.catalog.records[id]
+        if id != current.id, let reported, reported.createdAt > current.issuedAt {
+            intent = nil
+            return false
+        }
+        let sameApp = reported?.pid == engine.catalog.records[current.id]?.pid
         let isEcho = FocusArbiter.isEchoReport(
             reported: id,
             intentID: current.id,
@@ -262,7 +268,7 @@ package final class FocusArbiter {
             let record = engine.catalog.records[current.id],
             engine.canPublish(record), engine.focusReportIsVisible(current.id)
         {
-            intent = Intent(id: current.id, deadline: current.deadline, retries: current.retries - 1, monitor: current.monitor)
+            intent?.retries -= 1
             engine.focusController.focusAsync(record, raise: raiseEligible(current.id))
         }
         return isEcho

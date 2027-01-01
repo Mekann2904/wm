@@ -19,7 +19,7 @@ enum LauncherAction: Equatable {
 /// Return-key mapping, so the three surfaces cannot drift apart (they
 /// previously did: ctrl+alt+Return was advertised as "new+next" but the
 /// key path left keepOpen=false and closed the panel).
-/// Since every launch now opens a new window (see AppDelegate.launch), the
+/// Since every launch now opens a new window (see SearchPanelController.launch), the
 /// new_instance actions no longer differ from start/openNext — they remain
 /// as upstream-compatible key aliases whose only distinction is keepOpen.
 enum DesktopAppAction: CaseIterable, Equatable {
@@ -91,7 +91,7 @@ enum LauncherKeyBindings {
     ]
 
     static func action(keyCode: Int, modifiers: NSEvent.ModifierFlags) -> LauncherAction? {
-        let mods = modifiers.intersection(.deviceIndependentFlagsMask)
+        let mods = modifiers.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
         switch keyCode {
         case kVK_DownArrow:
             return .moveSelection(1)
@@ -119,7 +119,7 @@ enum LauncherKeyBindings {
         default:
             break
         }
-        if mods.isEmpty, let slot = functionSlots.firstIndex(of: keyCode) {
+        if mods.subtracting(.function).isEmpty, let slot = functionSlots.firstIndex(of: keyCode) {
             return .quickActivate(slot)
         }
         if mods == .control, let slot = digitSlots.firstIndex(of: keyCode) {

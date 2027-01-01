@@ -461,6 +461,16 @@ extension SelfTest {
         let path = NSTemporaryDirectory() + "mac-overflow-layout-metadata-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }
         check(StatePersistence.isValid(good), "a page group fitted to its two columns stays valid")
+        for invalidID in [0, -1] {
+            var invalid = good
+            invalid.monitors[0].activeWorkspaceID = invalidID
+            invalid.monitors[0].workspaces[0].id = invalidID
+            check(!StatePersistence.isValid(invalid), "persisted workspace IDs must be positive")
+            invalid = good
+            invalid.monitors[0].workspaces[0].graftedFrom = "runtime:902"
+            invalid.monitors[0].workspaces[0].graftedOriginID = invalidID
+            check(!StatePersistence.isValid(invalid), "a graft must return to a positive workspace ID")
+        }
         check(StatePersistence.save(good, to: path), "the two-column layout lands in state.json")
 
         var emptyColumn = good

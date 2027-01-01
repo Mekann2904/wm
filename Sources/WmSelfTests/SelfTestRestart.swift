@@ -960,6 +960,37 @@ extension SelfTest {
         check(engine.audit().isEmpty, "the engine audits clean")
     }
 
+    mutating func reclaimResolvesMaximumOriginCollisions() {
+        let holder = Self.isolatedDisplay(901, x: 0)
+        let returned = Self.isolatedDisplay(902, x: 1000)
+        for archived in [false, true] {
+            let engine = Self.engineFixture(monitors: [holder])
+            engine.spaceOfDisplay = [holder.id: 7]
+            for id in 1...2 {
+                let record = Self.isolatedRecord(WindowId(id), on: holder, space: 7)
+                engine.catalog.register(record)
+                let workspace = engine.store.ensureWorkspace(id: id, for: holder.id)!
+                workspace.state = WorkspaceState(columns: [[record.windowID]])
+                workspace.graftedFrom = returned.displayIdentity
+                workspace.graftedOriginID = Int.max
+            }
+            if archived {
+                let key = Engine.SpaceContextKey(monitor: holder.id, space: 7, uuid: holder.uuid)
+                engine.spaceContexts[key] = engine.snapshotSpaceContext(for: holder.id)
+                engine.store.installContext(nil, for: holder.id)
+                engine.spaceOfDisplay = [holder.id: 9]
+            }
+            _ = engine.updateDisplayContexts(to: [holder, returned])
+            engine.commitSpaceSnapshot(.init(displays: [holder.id: .init(id: archived ? 9 : 7, isUserSpace: true),
+                                                        returned.id: .init(id: 8, isUserSpace: true)],
+                                             focusedSpace: 8, separateSpaces: true))
+            let workspaces = engine.store.workspaces(for: returned.id).filter { !$0.state.columns.isEmpty }
+            check(Set(workspaces.map(\.id)) == [1, Int.max]
+                  && Set(workspaces.flatMap { $0.state.columns.flatMap { $0 } }) == [1, 2],
+                  "duplicate maximum origins restore both windows with distinct IDs (archived: \(archived))")
+        }
+    }
+
     mutating func restartReclaimsGraftArchivedBySpaceSwitch() {
         let survivor = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),

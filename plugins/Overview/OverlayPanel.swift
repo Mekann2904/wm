@@ -85,16 +85,207 @@ final class OverlayView: NSView {
         }
     }
 
+    private static let disabledLayerActions: [String: CAAction] = [
+        "bounds": NSNull(),
+        "position": NSNull(),
+        "frame": NSNull(),
+        "contents": NSNull(),
+        "contentsScale": NSNull(),
+        "hidden": NSNull(),
+        "isOpaque": NSNull(),
+        "opaque": NSNull(),
+        "backgroundColor": NSNull(),
+        "opacity": NSNull(),
+        "zPosition": NSNull(),
+        "magnificationFilter": NSNull(),
+        "minificationFilter": NSNull(),
+        "borderWidth": NSNull(),
+        "borderColor": NSNull(),
+        "cornerRadius": NSNull(),
+        "path": NSNull(),
+        "fillColor": NSNull(),
+        "strokeColor": NSNull(),
+        "colors": NSNull(),
+        "locations": NSNull(),
+        "startPoint": NSNull(),
+        "endPoint": NSNull(),
+        "transform": NSNull(),
+    ]
+
+    /// Wraps a pooled card `CALayer` with Swift-side mirrors of its hot properties so live
+    /// frame arrivals and layout updates avoid redundant Objective-C property getters,
+    /// `CATransaction` begin/commit scopes, and implicit animation lookups.
+    private final class CardLayerBox {
+        let layer: CALayer
+        var frame: CGRect = .null
+        var pixelWidth: Int = 0
+        var pixelHeight: Int = 0
+        var backingScale: CGFloat = -1
+        var zPosition: CGFloat = 0
+        var borderWidth: CGFloat = 0
+        var cornerRadius: CGFloat = 0
+        var borderColorHex: String = ""
+        var isHidden: Bool = false
+        var hasImage: Bool = false
+        var isNearest: Bool = false
+        var lastImage: CGImage?
+        var generation: UInt64 = 0
+
+        init() {
+            let layer = CALayer()
+            layer.actions = OverlayView.disabledLayerActions
+            layer.contentsFormat = .RGBA8Uint
+            layer.contentsGravity = .resize
+            layer.masksToBounds = true
+            self.layer = layer
+        }
+
+        @inline(__always)
+        func setGeometry(rect: CGRect, backingScale: CGFloat, zPosition: CGFloat) {
+            if isHidden {
+                layer.isHidden = false
+                isHidden = false
+            }
+            if frame != rect {
+                layer.frame = rect
+                frame = rect
+                pixelWidth = Int((rect.width * backingScale).rounded())
+                pixelHeight = Int((rect.height * backingScale).rounded())
+            }
+            if self.backingScale != backingScale {
+                layer.contentsScale = backingScale
+                self.backingScale = backingScale
+                pixelWidth = Int((rect.width * backingScale).rounded())
+                pixelHeight = Int((rect.height * backingScale).rounded())
+            }
+            if self.zPosition != zPosition {
+                layer.zPosition = zPosition
+                self.zPosition = zPosition
+            }
+        }
+
+        @inline(__always)
+        func applyImage(_ image: CGImage?) {
+            if let image {
+                if lastImage !== image {
+                    layer.contents = image
+                    lastImage = image
+                }
+                if !hasImage {
+                    layer.isOpaque = true
+                    layer.backgroundColor = nil
+                    hasImage = true
+                }
+                let nearest = (image.width == pixelWidth && image.height == pixelHeight)
+                if isNearest != nearest {
+                    let filter: CALayerContentsFilter = nearest ? .nearest : .linear
+                    layer.magnificationFilter = filter
+                    layer.minificationFilter = filter
+                    isNearest = nearest
+                }
+            } else {
+                if lastImage != nil {
+                    layer.contents = nil
+                    lastImage = nil
+                }
+                if hasImage || layer.backgroundColor == nil {
+                    layer.isOpaque = false
+                    layer.backgroundColor = OverlayView.placeholderFillColor
+                    hasImage = false
+                }
+            }
+        }
+
+        @inline(__always)
+        func setInactiveBorder(
+            active: Bool,
+            borderConfig: Config.BorderConfig,
+            radius: Double,
+            scale: Double,
+            rect: CGRect,
+            inactiveColor: CGColor
+        ) {
+            if active || borderConfig.size == 0 {
+                if borderWidth != 0 {
+                    layer.borderWidth = 0
+                    borderWidth = 0
+                }
+                if cornerRadius != 0 {
+                    layer.cornerRadius = 0
+                    cornerRadius = 0
+                }
+                return
+            }
+            let width = BorderDrawing.borderWidth(size: borderConfig.size, scale: scale)
+            guard width > 0, rect.width > width * 2, rect.height > width * 2 else {
+                if borderWidth != 0 {
+                    layer.borderWidth = 0
+                    borderWidth = 0
+                }
+                if cornerRadius != 0 {
+                    layer.cornerRadius = 0
+                    cornerRadius = 0
+                }
+                return
+            }
+            let outerRadius = min(
+                BorderDrawing.cornerRadius(radius: radius, scale: scale),
+                min(rect.width, rect.height) / 2
+            )
+            if borderWidth != width {
+                layer.borderWidth = width
+                borderWidth = width
+            }
+            if cornerRadius != outerRadius {
+                layer.cornerRadius = outerRadius
+                cornerRadius = outerRadius
+            }
+            if borderColorHex != borderConfig.inactiveColor {
+                layer.borderColor = inactiveColor
+                borderColorHex = borderConfig.inactiveColor
+            }
+        }
+
+        func park() {
+            if lastImage != nil {
+                layer.contents = nil
+                lastImage = nil
+            }
+            hasImage = false
+            if !isHidden {
+                layer.isHidden = true
+                isHidden = true
+            }
+        }
+    }
+
     private final class GradientBorderVisual {
         let gradient = CAGradientLayer()
         let mask = CAShapeLayer()
         private var cachedColorsKey: (String, String)?
+        private var cachedRect: CGRect = .null
+        private var cachedRadius: Double = -1
+        private var cachedScale: Double = -1
+        private var cachedSize: Double = -1
+        private var cachedAngle: Double = -1
+        private var cachedBackingScale: CGFloat = -1
 
         init() {
+            gradient.actions = OverlayView.disabledLayerActions
             gradient.contentsFormat = .RGBA8Uint
+            mask.actions = OverlayView.disabledLayerActions
             mask.fillRule = .evenOdd
             mask.fillColor = CGColor(gray: 1, alpha: 1)
             gradient.mask = mask
+        }
+
+        func resetCache() {
+            cachedRect = .null
+            cachedRadius = -1
+            cachedScale = -1
+            cachedSize = -1
+            cachedAngle = -1
+            cachedBackingScale = -1
         }
 
         func configure(
@@ -104,19 +295,28 @@ final class OverlayView: NSView {
             rect: CGRect,
             backingScale: CGFloat
         ) -> Bool {
+            let key = (border.activeColor, border.activeColorSecondary)
+            let colorsMatch = cachedColorsKey?.0 == key.0 && cachedColorsKey?.1 == key.1
+            if !gradient.isHidden, colorsMatch,
+                cachedRect == rect, cachedRadius == radius,
+                cachedScale == scale, cachedSize == border.size,
+                cachedAngle == border.activeAngle,
+                cachedBackingScale == backingScale
+            {
+                return true
+            }
             let localRect = CGRect(origin: .zero, size: rect.size)
             guard let band = BorderDrawing.BorderBand.of(border, radius: radius, scale: scale, rect: localRect) else {
                 gradient.isHidden = true
                 return false
             }
-            gradient.isHidden = false
-            gradient.frame = rect
-            gradient.contentsScale = backingScale
-            mask.frame = localRect
-            mask.contentsScale = backingScale
+            if gradient.isHidden { gradient.isHidden = false }
+            if gradient.frame != rect { gradient.frame = rect }
+            if gradient.contentsScale != backingScale { gradient.contentsScale = backingScale }
+            if mask.frame != localRect { mask.frame = localRect }
+            if mask.contentsScale != backingScale { mask.contentsScale = backingScale }
             mask.path = band.path()
-            let key = (border.activeColor, border.activeColorSecondary)
-            if cachedColorsKey?.0 != key.0 || cachedColorsKey?.1 != key.1 {
+            if !colorsMatch {
                 let first = BorderDrawing.color(border.activeColor) ?? .controlAccentColor
                 let second = BorderDrawing.color(border.activeColorSecondary) ?? first
                 let stops = BorderDrawing.gradientStops(from: first, to: second, count: 8)
@@ -127,6 +327,12 @@ final class OverlayView: NSView {
             let ends = band.gradientEnds(in: localRect)
             gradient.startPoint = ends.start
             gradient.endPoint = ends.end
+            cachedRect = rect
+            cachedRadius = radius
+            cachedScale = scale
+            cachedSize = border.size
+            cachedAngle = border.activeAngle
+            cachedBackingScale = backingScale
             return true
         }
     }
@@ -134,12 +340,18 @@ final class OverlayView: NSView {
     private final class SidebarSliceVisual {
         let container = CALayer()
         let label = CATextLayer()
+        var lastOrdinal: Int = -1
+        var lastFrame: CGRect = .null
+        var lastBgHex: String = ""
+        var lastScale: CGFloat = -1
 
         init() {
+            container.actions = OverlayView.disabledLayerActions
             container.cornerRadius = 10
             container.borderWidth = 1
             container.borderColor = OverlayView.sidebarStrokeColor
             container.masksToBounds = true
+            label.actions = OverlayView.disabledLayerActions
             label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
             label.fontSize = 12
             label.foregroundColor = NSColor.labelColor.withAlphaComponent(0.85).cgColor
@@ -154,6 +366,7 @@ final class OverlayView: NSView {
         let scale: Double
         let active: Bool
         let cornerRadius: Double
+        let zPosition: CGFloat
     }
 
     private static let backdropQueue = DispatchQueue(
@@ -168,7 +381,6 @@ final class OverlayView: NSView {
     private let backdropLayer = CALayer()
     private let sidebarContainerLayer = CALayer()
     private let cardsContainerLayer = CALayer()
-    private let inactiveBordersLayer = CAShapeLayer()
     private let activeBordersContainerLayer = CALayer()
     private let centeredOutlinesLayer = CAShapeLayer()
     private let previewLayer = CAShapeLayer()
@@ -177,11 +389,21 @@ final class OverlayView: NSView {
     private var layersInstalled = false
 
     private var sidebarVisuals: [SidebarSliceVisual] = []
-    private var cardLayerPool: [CALayer] = []
+    private var primaryCardLayers: [WindowId: CardLayerBox] = [:]
+    private var extraCardLayers: [WindowId: [CardLayerBox]] = [:]
+    private var freeCardLayers: [CardLayerBox] = []
+    private var cardSyncGeneration: UInt64 = 0
+    private var placementsScratch: [CardPlacement] = []
     private var activeBorderPool: [GradientBorderVisual] = []
-    private var cardLayersByWindow: [WindowId: [CALayer]] = [:]
     private var lastCardPlacements: [CardPlacement] = []
     private var lastActivePreviewByMonitor: [MonitorId: WindowId?] = [:]
+    private var lastContainerBounds: CGRect = .null
+    private var lastContainerScale: CGFloat = -1
+    private var lastCenteredRects: [CGRect] = []
+    private var lastCenteredProgress: CGFloat = -1
+    private var lastPreviewRect: CGRect?
+    private var lastPreviewColor: String = ""
+    private var cachedInactiveBorderColor: (hex: String, color: CGColor)?
     private var hoverTrackingArea: NSTrackingArea?
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
@@ -232,28 +454,47 @@ final class OverlayView: NSView {
         CATransaction.setDisableActions(true)
         backdropLayer.contents = nil
         backdropLayer.transform = CATransform3DIdentity
-        for layer in cardLayerPool {
-            layer.contents = nil
-            layer.removeFromSuperlayer()
+        for box in primaryCardLayers.values {
+            box.park()
+            box.layer.removeFromSuperlayer()
         }
-        cardLayerPool.removeAll()
-        cardLayersByWindow.removeAll()
+        primaryCardLayers.removeAll()
+        for boxes in extraCardLayers.values {
+            for box in boxes {
+                box.park()
+                box.layer.removeFromSuperlayer()
+            }
+        }
+        extraCardLayers.removeAll()
+        for box in freeCardLayers {
+            box.park()
+            box.layer.removeFromSuperlayer()
+        }
+        freeCardLayers.removeAll()
+        placementsScratch.removeAll()
         lastCardPlacements.removeAll()
         lastActivePreviewByMonitor.removeAll()
+        lastContainerBounds = .null
+        lastContainerScale = -1
+        lastCenteredRects.removeAll()
+        lastCenteredProgress = -1
+        lastPreviewRect = nil
+        lastPreviewColor = ""
         for visual in sidebarVisuals {
             visual.container.removeFromSuperlayer()
         }
         sidebarVisuals.removeAll()
         for border in activeBorderPool {
+            border.resetCache()
             border.gradient.removeFromSuperlayer()
         }
         activeBorderPool.removeAll()
-        inactiveBordersLayer.path = nil
         centeredOutlinesLayer.path = nil
         previewLayer.isHidden = true
         previewLayer.path = nil
         dragGhostLayer.isHidden = true
         dragGhostLayer.contents = nil
+        dragGhostBorder.resetCache()
         dragGhostBorder.gradient.isHidden = true
         CATransaction.commit()
         drawingHeld = false
@@ -327,20 +568,25 @@ final class OverlayView: NSView {
         layersInstalled = true
         root.contentsFormat = .RGBA8Uint
 
+        backdropLayer.actions = Self.disabledLayerActions
         backdropLayer.contentsFormat = .RGBA8Uint
         backdropLayer.isOpaque = true
         backdropLayer.backgroundColor = Self.opaqueBlack
         backdropLayer.contentsGravity = .resize
 
-        inactiveBordersLayer.fillRule = .evenOdd
-        inactiveBordersLayer.strokeColor = nil
+        sidebarContainerLayer.actions = Self.disabledLayerActions
+        cardsContainerLayer.actions = Self.disabledLayerActions
+        activeBordersContainerLayer.actions = Self.disabledLayerActions
 
+        centeredOutlinesLayer.actions = Self.disabledLayerActions
         centeredOutlinesLayer.fillColor = nil
         centeredOutlinesLayer.lineWidth = 2
 
+        previewLayer.actions = Self.disabledLayerActions
         previewLayer.lineWidth = 4
         previewLayer.isHidden = true
 
+        dragGhostLayer.actions = Self.disabledLayerActions
         dragGhostLayer.contentsFormat = .RGBA8Uint
         dragGhostLayer.contentsGravity = .resize
         dragGhostLayer.masksToBounds = true
@@ -351,7 +597,6 @@ final class OverlayView: NSView {
         root.addSublayer(backdropLayer)
         root.addSublayer(sidebarContainerLayer)
         root.addSublayer(cardsContainerLayer)
-        root.addSublayer(inactiveBordersLayer)
         root.addSublayer(activeBordersContainerLayer)
         root.addSublayer(centeredOutlinesLayer)
         root.addSublayer(previewLayer)
@@ -361,43 +606,64 @@ final class OverlayView: NSView {
 
     private static func applyCardImage(_ image: CGImage?, to layer: CALayer, backingScale: CGFloat) {
         if let image {
-            layer.contents = image
-            layer.isOpaque = true
-            layer.backgroundColor = nil
+            if (layer.contents as AnyObject?) !== (image as AnyObject) {
+                layer.contents = image
+            }
+            if !layer.isOpaque { layer.isOpaque = true }
+            if layer.backgroundColor != nil { layer.backgroundColor = nil }
             let pixelW = Int((layer.bounds.width * backingScale).rounded())
             let pixelH = Int((layer.bounds.height * backingScale).rounded())
             let filter: CALayerContentsFilter =
                 (image.width == pixelW && image.height == pixelH) ? .nearest : .linear
-            layer.magnificationFilter = filter
-            layer.minificationFilter = filter
+            if layer.magnificationFilter != filter { layer.magnificationFilter = filter }
+            if layer.minificationFilter != filter { layer.minificationFilter = filter }
         } else {
-            layer.contents = nil
-            layer.isOpaque = false
-            layer.backgroundColor = placeholderFillColor
+            if layer.contents != nil { layer.contents = nil }
+            if layer.isOpaque { layer.isOpaque = false }
+            if layer.backgroundColor != placeholderFillColor {
+                layer.backgroundColor = placeholderFillColor
+            }
         }
     }
 
     /// Updates ONLY the live thumbnail texture for `id` directly on its GPU `CALayer` without
     /// triggering `updateLayer()` or touching the backdrop, borders, or sibling cards.
+    /// Card layers have implicit animations permanently disabled via `disabledLayerActions`,
+    /// avoiding per-frame `CATransaction.begin()/commit()` and Objective-C getter overhead.
     @discardableResult
     func updateCardImage(for id: WindowId) -> Bool {
         guard !drawingHeld, layersInstalled, let coordinator else { return false }
-        guard let layers = cardLayersByWindow[id], !layers.isEmpty else { return false }
+        guard let primary = primaryCardLayers[id] else { return false }
         let image = coordinator.source.capture(of: id)?.image()
-        let backingScale = max(window?.backingScaleFactor ?? 1, 1)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for layer in layers {
-            Self.applyCardImage(image, to: layer, backingScale: backingScale)
+        primary.applyImage(image)
+        if !extraCardLayers.isEmpty, let extras = extraCardLayers[id] {
+            for box in extras {
+                box.applyImage(image)
+            }
         }
         if dragWindowID == id, !dragGhostLayer.isHidden {
+            let backingScale = lastContainerScale > 0 ? lastContainerScale : max(window?.backingScaleFactor ?? 1, 1)
             Self.applyCardImage(image, to: dragGhostLayer, backingScale: backingScale)
             if image == nil {
                 dragGhostLayer.backgroundColor = Self.ghostFillColor
             }
         }
-        CATransaction.commit()
         return true
+    }
+
+    /// Inspects the currently rendered GPU card layer for `id` (used by benchmarks/tests to
+    /// verify that a dropped/resized window settled cleanly at its exact 1:1 pixel dimensions).
+    func renderedCardState(for id: WindowId) -> (frame: CGRect, imageWidth: Int, imageHeight: Int, isNearest: Bool)? {
+        guard let box = primaryCardLayers[id] else { return nil }
+        if let cgImage = box.lastImage {
+            return (
+                frame: box.frame,
+                imageWidth: cgImage.width,
+                imageHeight: cgImage.height,
+                isNearest: box.isNearest
+            )
+        }
+        return (frame: box.frame, imageWidth: 0, imageHeight: 0, isNearest: false)
     }
 
     override func updateLayer() {
@@ -416,15 +682,17 @@ final class OverlayView: NSView {
         // 1. Backdrop layer (zero-copy or precomposed bitmap; never redrawn per frame).
         syncBackdropLayer(bounds: viewBounds, backingScale: backingScale, progress: coordinator.progress)
 
-        sidebarContainerLayer.frame = viewBounds
-        cardsContainerLayer.frame = viewBounds
-        inactiveBordersLayer.frame = viewBounds
-        inactiveBordersLayer.contentsScale = backingScale
-        activeBordersContainerLayer.frame = viewBounds
-        centeredOutlinesLayer.frame = viewBounds
-        centeredOutlinesLayer.contentsScale = backingScale
-        previewLayer.frame = viewBounds
-        previewLayer.contentsScale = backingScale
+        if viewBounds != lastContainerBounds || backingScale != lastContainerScale {
+            sidebarContainerLayer.frame = viewBounds
+            cardsContainerLayer.frame = viewBounds
+            activeBordersContainerLayer.frame = viewBounds
+            centeredOutlinesLayer.frame = viewBounds
+            centeredOutlinesLayer.contentsScale = backingScale
+            previewLayer.frame = viewBounds
+            previewLayer.contentsScale = backingScale
+            lastContainerBounds = viewBounds
+            lastContainerScale = backingScale
+        }
 
         guard let plan = coordinator.plan(for: monitorID),
             let currentPlan = coordinator.currentPlan(for: monitorID)
@@ -442,8 +710,9 @@ final class OverlayView: NSView {
 
         // 2. Collect ordered card placements, centered outlines, and preview frame.
         var placements: [CardPlacement] = []
-        placements.reserveCapacity(lastCardPlacements.count)
-        let centeredPath = CGMutablePath()
+        swap(&placements, &placementsScratch)
+        placements.removeAll(keepingCapacity: true)
+        var centeredRects: [CGRect] = []
         var previewRect: CGRect?
 
         func collectWorkspace(
@@ -458,7 +727,7 @@ final class OverlayView: NSView {
                 max(geometry.contentWidth, area.width)
             }
 
-            func addBox(_ logical: Box, id: WindowId, transform: ContentTransform) {
+            func addBox(_ logical: Box, id: WindowId, transform: ContentTransform, zPosition: CGFloat = 0) {
                 let mappedWidth = logical.width * transform.scale
                 let rect = OverviewAppearance.pixelAlignedRect(
                     CGRect(
@@ -475,7 +744,8 @@ final class OverlayView: NSView {
                         rect: rect,
                         scale: logical.width > 0 ? mappedWidth / logical.width : 1,
                         active: activePreviewID == id,
-                        cornerRadius: coordinator.source.cornerRadius(for: id)
+                        cornerRadius: coordinator.source.cornerRadius(for: id),
+                        zPosition: zPosition
                     )
                 )
             }
@@ -493,7 +763,7 @@ final class OverlayView: NSView {
 
             func addFloating(excluding excluded: WindowId?) {
                 for (id, box) in workspace.floatingBoxes where id != excluded {
-                    addBox(box, id: id, transform: workspaceTransform)
+                    addBox(box, id: id, transform: workspaceTransform, zPosition: 2)
                 }
             }
 
@@ -502,7 +772,7 @@ final class OverlayView: NSView {
                     pinned != excluded,
                     let box = workspace.tiledBoxes[pinned]
                 else { return }
-                addBox(box, id: pinned, transform: workspaceTransform)
+                addBox(box, id: pinned, transform: workspaceTransform, zPosition: 1)
             }
 
             func addPlannedMaximized(
@@ -516,7 +786,7 @@ final class OverlayView: NSView {
                     pinned.pin.window != excluded
                 else { return }
                 let box = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: viewport)
-                addBox(box, id: pinned.pin.window, transform: transform)
+                addBox(box, id: pinned.pin.window, transform: transform, zPosition: 1)
             }
 
             if let preview = coordinator.placementPreview {
@@ -527,7 +797,8 @@ final class OverlayView: NSView {
                 let source = coordinator.source
 
                 if isDestination, preview.tiledDrag {
-                    let geometry = source.layoutGeometry(preview.destinationState, monitor: monitorPlan.monitor)
+                    let geometry = preview.destinationGeometry
+                        ?? source.layoutGeometry(preview.destinationState, monitor: monitorPlan.monitor)
                     let contentWidth = plannedContentWidth(geometry)
                     let plannedTransform = OverviewModel.fitContent(card, height, contentWidth)
                     let destinationPinned = coordinator.host.layoutPin(
@@ -559,7 +830,8 @@ final class OverlayView: NSView {
                     return
                 }
                 if isSource, preview.tiledDrag {
-                    let geometry = source.layoutGeometry(preview.sourceState, monitor: monitorPlan.monitor)
+                    let geometry = preview.sourceGeometry
+                        ?? source.layoutGeometry(preview.sourceState, monitor: monitorPlan.monitor)
                     let contentWidth = plannedContentWidth(geometry)
                     let plannedTransform = OverviewModel.fitContent(card, height, contentWidth)
                     let sourcePinned = coordinator.host.layoutPin(
@@ -602,14 +874,13 @@ final class OverlayView: NSView {
             currentPlan.workspaceCards.indices.contains(centeredIndex)
         {
             let card = currentPlan.workspaceCards[centeredIndex]
-            let cardRect = CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
-            let radius = min(12, card.width * 0.03, card.height * 0.03)
-            centeredPath.addRoundedRect(in: cardRect, cornerWidth: radius, cornerHeight: radius)
+            centeredRects.append(CGRect(x: card.x, y: card.y, width: card.width, height: card.height))
         }
 
         // Sidebar slices (foreign monitors)
         let slices = coordinator.sidebarSlices(for: monitorID)
-        let sidebarBg = sidebarBackgroundColor(coordinator.config.overviewSidebarBackground)
+        let sidebarBgHex = coordinator.config.overviewSidebarBackground
+        let sidebarBg = sidebarBackgroundColor(sidebarBgHex)
         while sidebarVisuals.count < slices.count {
             let visual = SidebarSliceVisual()
             sidebarContainerLayer.addSublayer(visual.container)
@@ -624,13 +895,25 @@ final class OverlayView: NSView {
                 x: slice.frame.x, y: slice.frame.y,
                 width: slice.frame.width, height: slice.frame.height
             )
-            visual.container.frame = frame
-            visual.container.backgroundColor = sidebarBg
-            visual.container.contentsScale = backingScale
+            if visual.lastFrame != frame {
+                visual.container.frame = frame
+                visual.label.frame = CGRect(x: 0, y: 2, width: frame.width, height: 18)
+                visual.lastFrame = frame
+            }
+            if visual.lastBgHex != sidebarBgHex {
+                visual.container.backgroundColor = sidebarBg
+                visual.lastBgHex = sidebarBgHex
+            }
+            if visual.lastScale != backingScale {
+                visual.container.contentsScale = backingScale
+                visual.label.contentsScale = backingScale
+                visual.lastScale = backingScale
+            }
             let ordinal = (coordinator.host.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
-            visual.label.string = "Display \(ordinal)"
-            visual.label.contentsScale = backingScale
-            visual.label.frame = CGRect(x: 0, y: 2, width: frame.width, height: 18)
+            if visual.lastOrdinal != ordinal {
+                visual.label.string = "Display \(ordinal)"
+                visual.lastOrdinal = ordinal
+            }
 
             guard let slicePlan = coordinator.plan(for: slice.monitor.id),
                 let sliceCurrent = coordinator.currentPlan(for: slice.monitor.id)
@@ -651,35 +934,99 @@ final class OverlayView: NSView {
                 sliceCurrent.workspaceCards.indices.contains(centered)
             {
                 let card = OverviewModel.sidebarRectFromLocal(sliceCurrent.workspaceCards[centered], slice: slice)
-                let cardRect = CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
-                let radius = min(12, card.width * 0.03, card.height * 0.03)
-                centeredPath.addRoundedRect(in: cardRect, cornerWidth: radius, cornerHeight: radius)
+                centeredRects.append(CGRect(x: card.x, y: card.y, width: card.width, height: card.height))
             }
         }
 
-        // 3. Sync card layers (reusing pooled CALayers, GPU-scaled on resize).
-        while cardLayerPool.count < placements.count {
-            let layer = CALayer()
-            layer.contentsFormat = .RGBA8Uint
-            layer.contentsGravity = .resize
-            layer.masksToBounds = true
-            cardsContainerLayer.addSublayer(layer)
-            cardLayerPool.append(layer)
+        // 3. Sync card layers using generation-stamped per-WindowId CardLayerBoxes so steady-state
+        //    layout updates copy zero dictionaries and touch zero CoreAnimation properties on
+        //    unchanged cards.
+        cardSyncGeneration &+= 1
+        let syncGen = cardSyncGeneration
+        var primaryTouched = 0
+
+        func acquireBox() -> CardLayerBox {
+            if let reused = freeCardLayers.popLast() {
+                return reused
+            }
+            let box = CardLayerBox()
+            cardsContainerLayer.addSublayer(box.layer)
+            return box
         }
-        while cardLayerPool.count > placements.count {
-            let extra = cardLayerPool.removeLast()
-            extra.contents = nil
-            extra.removeFromSuperlayer()
-        }
-        cardLayersByWindow.removeAll(keepingCapacity: true)
-        for i in 0..<placements.count {
-            let placement = placements[i]
-            let layer = cardLayerPool[i]
-            layer.frame = placement.rect
-            layer.contentsScale = backingScale
+
+        let inactiveBorderColor = inactiveBorderCGColor(borderConfig.inactiveColor)
+        let selectionID = dragWindowID == nil ? coordinator.selection : nil
+        for placement in placements {
+            let box: CardLayerBox
+            if let existing = primaryCardLayers[placement.id] {
+                if existing.generation != syncGen {
+                    existing.generation = syncGen
+                    primaryTouched += 1
+                    box = existing
+                } else {
+                    // Additional occurrence of the same window (e.g., pinned window across workspaces).
+                    var list = extraCardLayers[placement.id] ?? []
+                    if let freeExtra = list.first(where: { $0.generation != syncGen }) {
+                        freeExtra.generation = syncGen
+                        box = freeExtra
+                    } else {
+                        let created = acquireBox()
+                        created.generation = syncGen
+                        list.append(created)
+                        extraCardLayers[placement.id] = list
+                        box = created
+                    }
+                }
+            } else {
+                let created = acquireBox()
+                created.generation = syncGen
+                primaryCardLayers[placement.id] = created
+                primaryTouched += 1
+                box = created
+            }
+            box.setGeometry(rect: placement.rect, backingScale: backingScale, zPosition: placement.zPosition)
+            box.setInactiveBorder(
+                active: placement.active || placement.id == selectionID,
+                borderConfig: borderConfig,
+                radius: placement.cornerRadius,
+                scale: placement.scale,
+                rect: placement.rect,
+                inactiveColor: inactiveBorderColor
+            )
             let image = coordinator.source.capture(of: placement.id)?.image()
-            Self.applyCardImage(image, to: layer, backingScale: backingScale)
-            cardLayersByWindow[placement.id, default: []].append(layer)
+            box.applyImage(image)
+        }
+        if primaryTouched < primaryCardLayers.count {
+            var staleIDs: [WindowId] = []
+            for (id, box) in primaryCardLayers where box.generation != syncGen {
+                staleIDs.append(id)
+            }
+            for id in staleIDs {
+                if let stale = primaryCardLayers.removeValue(forKey: id) {
+                    stale.park()
+                    freeCardLayers.append(stale)
+                }
+            }
+        }
+        if !extraCardLayers.isEmpty {
+            var emptyExtraIDs: [WindowId] = []
+            for (id, list) in extraCardLayers {
+                var kept: [CardLayerBox] = []
+                for box in list {
+                    if box.generation == syncGen {
+                        kept.append(box)
+                    } else {
+                        box.park()
+                        freeCardLayers.append(box)
+                    }
+                }
+                if kept.isEmpty {
+                    emptyExtraIDs.append(id)
+                } else if kept.count != list.count {
+                    extraCardLayers[id] = kept
+                }
+            }
+            for id in emptyExtraIDs { extraCardLayers.removeValue(forKey: id) }
         }
         lastCardPlacements = placements
         lastActivePreviewByMonitor = activePreviewByMonitor
@@ -691,22 +1038,45 @@ final class OverlayView: NSView {
             backingScale: backingScale,
             coordinator: coordinator
         )
+        swap(&placements, &placementsScratch)
 
-        // 5. Centered workspace outline.
-        centeredOutlinesLayer.strokeColor =
-            NSColor.controlAccentColor.withAlphaComponent(0.45 * progress).cgColor
-        centeredOutlinesLayer.path = centeredPath.isEmpty ? nil : centeredPath
+        // 5. Centered workspace outline (only rebuild CGPath when rects or progress changed).
+        if lastCenteredProgress != progress {
+            centeredOutlinesLayer.strokeColor =
+                NSColor.controlAccentColor.withAlphaComponent(0.45 * progress).cgColor
+            lastCenteredProgress = progress
+        }
+        if lastCenteredRects != centeredRects {
+            if centeredRects.isEmpty {
+                centeredOutlinesLayer.path = nil
+            } else {
+                let centeredPath = CGMutablePath()
+                for cardRect in centeredRects {
+                    let radius = min(12, cardRect.width * 0.03, cardRect.height * 0.03)
+                    centeredPath.addRoundedRect(in: cardRect, cornerWidth: radius, cornerHeight: radius)
+                }
+                centeredOutlinesLayer.path = centeredPath
+            }
+            lastCenteredRects = centeredRects
+        }
 
         // 6. Drag placement preview frame.
         if let previewRect {
-            let accent = BorderDrawing.color(borderConfig.activeColor) ?? .controlAccentColor
-            previewLayer.isHidden = false
-            previewLayer.fillColor = accent.withAlphaComponent(0.16).cgColor
-            previewLayer.strokeColor = accent.withAlphaComponent(0.95).cgColor
-            previewLayer.path = CGPath(rect: previewRect, transform: nil)
-        } else {
+            if previewLayer.isHidden { previewLayer.isHidden = false }
+            if lastPreviewColor != borderConfig.activeColor {
+                let accent = BorderDrawing.color(borderConfig.activeColor) ?? .controlAccentColor
+                previewLayer.fillColor = accent.withAlphaComponent(0.16).cgColor
+                previewLayer.strokeColor = accent.withAlphaComponent(0.95).cgColor
+                lastPreviewColor = borderConfig.activeColor
+            }
+            if lastPreviewRect != previewRect {
+                previewLayer.path = CGPath(rect: previewRect, transform: nil)
+                lastPreviewRect = previewRect
+            }
+        } else if !previewLayer.isHidden {
             previewLayer.isHidden = true
             previewLayer.path = nil
+            lastPreviewRect = nil
         }
 
         // 7. Unpreviewed drag ghost card.
@@ -714,20 +1084,37 @@ final class OverlayView: NSView {
     }
 
     private func hideAllCards() {
-        for layer in cardLayerPool {
-            layer.contents = nil
-            layer.removeFromSuperlayer()
+        for box in primaryCardLayers.values {
+            box.park()
+            box.layer.removeFromSuperlayer()
         }
-        cardLayerPool.removeAll()
-        cardLayersByWindow.removeAll()
+        primaryCardLayers.removeAll()
+        for boxes in extraCardLayers.values {
+            for box in boxes {
+                box.park()
+                box.layer.removeFromSuperlayer()
+            }
+        }
+        extraCardLayers.removeAll()
+        for box in freeCardLayers {
+            box.park()
+            box.layer.removeFromSuperlayer()
+        }
+        freeCardLayers.removeAll()
+        placementsScratch.removeAll()
         lastCardPlacements.removeAll()
+        lastCenteredRects.removeAll()
+        lastPreviewRect = nil
         for visual in sidebarVisuals { visual.container.removeFromSuperlayer() }
         sidebarVisuals.removeAll()
-        for border in activeBorderPool { border.gradient.isHidden = true }
-        inactiveBordersLayer.path = nil
+        for border in activeBorderPool {
+            border.resetCache()
+            border.gradient.isHidden = true
+        }
         centeredOutlinesLayer.path = nil
         previewLayer.isHidden = true
         dragGhostLayer.isHidden = true
+        dragGhostBorder.resetCache()
         dragGhostBorder.gradient.isHidden = true
     }
 
@@ -774,41 +1161,57 @@ final class OverlayView: NSView {
         }
     }
 
+    private func inactiveBorderCGColor(_ hex: String) -> CGColor {
+        if let cached = cachedInactiveBorderColor, cached.hex == hex { return cached.color }
+        let color = (BorderDrawing.color(hex) ?? .black).cgColor
+        cachedInactiveBorderColor = (hex, color)
+        return color
+    }
+
     private func syncBorderLayers(
         placements: [CardPlacement],
         borderConfig: Config.BorderConfig,
         backingScale: CGFloat,
-        coordinator: OverviewCoordinator
+        coordinator: OverviewCoordinator,
+        refreshCardBorders: Bool = false
     ) {
-        let inactivePath = CGMutablePath()
         var activeSpecs: [(rect: CGRect, radius: Double, scale: Double)] = []
+        let selectionID = dragWindowID == nil ? coordinator.selection : nil
+        var selectionSpec: (rect: CGRect, radius: Double, scale: Double)?
+        let inactiveColor = refreshCardBorders ? inactiveBorderCGColor(borderConfig.inactiveColor) : nil
 
         for placement in placements {
+            let isSelected = selectionID == placement.id
             if placement.active {
                 activeSpecs.append((placement.rect, placement.cornerRadius, placement.scale))
-            } else if let band = BorderDrawing.BorderBand.of(
-                borderConfig,
-                radius: placement.cornerRadius,
-                scale: placement.scale,
-                rect: placement.rect
-            ) {
-                inactivePath.addPath(band.path())
+            }
+            if selectionSpec == nil, isSelected {
+                selectionSpec = (placement.rect, placement.cornerRadius, placement.scale)
+            }
+            if refreshCardBorders, let inactiveColor, let box = primaryCardLayers[placement.id] {
+                box.setInactiveBorder(
+                    active: placement.active || isSelected,
+                    borderConfig: borderConfig,
+                    radius: placement.cornerRadius,
+                    scale: placement.scale,
+                    rect: placement.rect,
+                    inactiveColor: inactiveColor
+                )
             }
         }
 
-        if let selection = coordinator.selection, dragWindowID == nil,
-            let placement = coordinator.overviewPlacement(for: selection)
+        if let selectionSpec {
+            activeSpecs.append(selectionSpec)
+        } else if let selectionID,
+            let placement = coordinator.overviewPlacement(for: selectionID)
         {
             let frame = placement.frame
             let rect = OverviewAppearance.pixelAlignedRect(
                 CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
                 backingScale: backingScale
             )
-            activeSpecs.append((rect, coordinator.source.cornerRadius(for: selection), placement.scale))
+            activeSpecs.append((rect, coordinator.source.cornerRadius(for: selectionID), placement.scale))
         }
-
-        inactiveBordersLayer.fillColor = (BorderDrawing.color(borderConfig.inactiveColor) ?? .black).cgColor
-        inactiveBordersLayer.path = inactivePath.isEmpty ? nil : inactivePath
 
         while activeBorderPool.count < activeSpecs.count {
             let visual = GradientBorderVisual()
@@ -825,7 +1228,7 @@ final class OverlayView: NSView {
                     rect: spec.rect,
                     backingScale: backingScale
                 )
-            } else {
+            } else if !activeBorderPool[i].gradient.isHidden {
                 activeBorderPool[i].gradient.isHidden = true
             }
         }
@@ -1294,7 +1697,8 @@ final class OverlayView: NSView {
                 rect: p.rect,
                 scale: p.scale,
                 active: activeSet.contains(p.id),
-                cornerRadius: p.cornerRadius
+                cornerRadius: p.cornerRadius,
+                zPosition: p.zPosition
             )
         }
         lastCardPlacements = updatedPlacements
@@ -1305,7 +1709,8 @@ final class OverlayView: NSView {
             placements: updatedPlacements,
             borderConfig: coordinator.config.border,
             backingScale: backingScale,
-            coordinator: coordinator
+            coordinator: coordinator,
+            refreshCardBorders: true
         )
         CATransaction.commit()
     }

@@ -73,11 +73,9 @@ public enum OverviewModel {
         monitors: [MonitorInfo]
     ) -> SidebarLayout {
         let foreign = monitors.filter { $0.id != presented }
-        guard !foreign.isEmpty, panelWidth > 0, panelHeight > 0 else {
-            return SidebarLayout(
-                main: Box(x: 0, y: 0, width: panelWidth, height: panelHeight),
-                slices: []
-            )
+        let full = SidebarLayout(main: Box(width: panelWidth, height: panelHeight), slices: [])
+        guard !foreign.isEmpty, panelWidth > 0, panelHeight > 0, sidebarFraction.isFinite else {
+            return full
         }
         let fraction = min(max(sidebarFraction, 0), 0.6)
         let sidebarWidth = (panelWidth * fraction).rounded()
@@ -112,7 +110,7 @@ public enum OverviewModel {
             slices.append(SidebarLayout.Slice(monitor: monitor, frame: frame, mini: mini, scale: scale))
             y += sliceHeight + padding
         }
-        return SidebarLayout(main: main, slices: slices)
+        return slices.isEmpty ? full : SidebarLayout(main: main, slices: slices)
     }
 
     public static func sidebarPointToLocal(_ point: Point, slice: SidebarLayout.Slice) -> Point? {
@@ -175,7 +173,8 @@ public enum OverviewModel {
         _ maximumScale: Double = 0.9
     ) -> OverviewPlan {
         var result = OverviewPlan()
-        guard outputWidth > 0, outputHeight > 0, !contentBounds.isEmpty else { return result }
+        guard outputWidth > 0, outputHeight > 0, !contentBounds.isEmpty,
+              maximumScale.isFinite, maximumScale > 0 else { return result }
 
         var logicalTotalHeight = 0.0
         var logicalMaximumWidth = 0.0
@@ -191,6 +190,7 @@ public enum OverviewModel {
             outputWidth * maximumScale / logicalMaximumWidth,
             outputHeight / logicalTotalHeight
         )
+        guard scale.isFinite, scale > 0 else { return result }
         let renderedTotalHeight = logicalTotalHeight * scale
         var top = (outputHeight - renderedTotalHeight) / 2.0
         result.workspaceCards.reserveCapacity(contentBounds.count)
@@ -228,7 +228,7 @@ public enum OverviewModel {
         let amount = min(max(progress, 0.0), 1.0)
         if amount >= 1.0 { return finalPlan }
         var result = finalPlan
-        let active = min(activeWorkspace, finalPlan.workspaceCards.count - 1)
+        let active = min(max(activeWorkspace, 0), finalPlan.workspaceCards.count - 1)
         for index in result.workspaceCards.indices {
             let initial = Box(
                 x: 0,

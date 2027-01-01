@@ -636,6 +636,36 @@ extension SelfTest {
         #endif
     }
 
+    mutating func closingRequiresACompleteWindowList() {
+        #if DEBUG
+        let pid: pid_t = 999_999
+        let platform = DarwinPlatform()
+        var role: String? = kAXWindowRole as String
+        var id: WindowId? = 77
+        DarwinPlatform.launchWindowsReader = { _ in [AXUIElementCreateApplication(pid)] }
+        WindowClassification.axReader = { _, attributes in
+            attributes.map { $0 == kAXRoleAttribute as String ? role : nil }
+        }
+        WindowClassification.windowIDReader = { _ in id }
+        defer {
+            DarwinPlatform.launchWindowsReader = nil
+            WindowClassification.axReader = nil
+            WindowClassification.windowIDReader = nil
+        }
+        check(platform.applicationWindowIDs(ofApplication: pid) == [77],
+              "an AX window without a layout subrole still prevents quitting the app")
+        id = nil
+        check(platform.applicationWindowIDs(ofApplication: pid) == nil,
+              "a missing window ID is not an empty application")
+        role = nil
+        check(platform.applicationWindowIDs(ofApplication: pid) == nil,
+              "an unreadable role is not an empty application")
+        role = kAXButtonRole as String
+        check(platform.applicationWindowIDs(ofApplication: pid) == [],
+              "known non-window elements do not count as application windows")
+        #endif
+    }
+
     mutating func aLaunchProbeAsksEachWindowOnce() {
         // The probe of a launching application reads each window's role, subrole and title in one
         // message. The Window Server stays asked per window: its query costs 110 to 180 us warm,

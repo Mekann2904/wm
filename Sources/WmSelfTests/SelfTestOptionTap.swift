@@ -181,7 +181,47 @@ extension SelfTest {
 }
 
 extension SelfTest {
+    mutating func heldChordsRespectSinglePressActions() {
+        let input = InputController()
+        let chord = Chord(modifiers: .command, keyCode: 12)
+        let userInfo = Unmanaged.passUnretained(input).toOpaque()
+        for (request, expected) in [
+            (Ipc.Request(command: "close"), 1),
+            (Ipc.Request(command: "prepare-restart"), 1),
+            (Ipc.Request(command: "reload-config"), 1),
+            (Ipc.Request(command: "focus", args: ["game"]), 1),
+            (Ipc.Request(command: "focus", args: ["left"]), 2),
+            (Ipc.Request(command: "panel:show", args: ["toggle"]), 1),
+        ] {
+            input.keyMap = KeyMap(user: [chord: request], plugins: PluginChords())
+            var fired: [Ipc.Request] = []
+            input.keyHandler = { fired.append($0) }
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 12, keyDown: true) else {
+                check(false, "the fixture creates a key event")
+                return
+            }
+            event.flags = .maskCommand
+            for autorepeat in [Int64(0), 1] {
+                event.setIntegerValueField(.keyboardEventAutorepeat, value: autorepeat)
+                let result = InputController.relay(type: .keyDown, event: event, userInfo: userInfo)
+                check(result == nil, "the chord consumes both press and repeat")
+            }
+            check(fired == Array(repeating: request, count: expected),
+                  "held chord dispatch count: \(request.command) \(request.args) fired \(fired.count)")
+        }
+    }
+
     mutating func optionTapWatch() {
+        var overlapping = OptionTapWatch()
+        overlapping.optionPressed(at: 0)
+        overlapping.chordUsed()
+        overlapping.optionPressed(at: 0.1)
+        check(overlapping.optionReleased(at: 0.2, awaitThird: false) == .idle,
+              "a second Option key cannot erase the chord held on the first")
+        overlapping.optionPressed(at: 1)
+        overlapping.optionPressed(at: 1.4)
+        check(overlapping.optionReleased(at: 1.5, awaitThird: false) == .idle,
+              "a second Option key cannot turn a long press into a tap")
         let window = OptionTapWatch.window
         var immediate = OptionTapWatch()
         immediate.optionPressed(at: 0)

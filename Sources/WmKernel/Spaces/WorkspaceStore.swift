@@ -392,6 +392,18 @@ public final class WorkspaceStore {
         return movable
     }
 
+    static func restoreGraftIdentity(_ workspace: Workspace, usedIDs: inout Set<Int>) {
+        var id = workspace.graftedOriginID ?? workspace.id
+        if usedIDs.contains(id) {
+            id = usedIDs.max() ?? 0
+            repeat { id = id == Int.max ? 1 : id + 1 } while usedIDs.contains(id)
+        }
+        usedIDs.insert(id)
+        workspace.id = id
+        workspace.graftedFrom = nil
+        workspace.graftedOriginID = nil
+    }
+
     struct GraftExtraction {
         package let workspaces: [Workspace]
         let survivorActive: Workspace?
@@ -423,23 +435,7 @@ public final class WorkspaceStore {
                     workspace.graftedOriginID = nil
                     continue
                 }
-                if let origin = workspace.graftedOriginID {
-                    if usedIDs.insert(origin).inserted {
-                        workspace.id = origin
-                    } else {
-                        let next = max(usedIDs.max() ?? 0, origin) + 1
-                        usedIDs.insert(next)
-                        workspace.id = next
-                    }
-                } else {
-                    if !usedIDs.insert(workspace.id).inserted {
-                        let next = (usedIDs.max() ?? 0) + 1
-                        usedIDs.insert(next)
-                        workspace.id = next
-                    }
-                }
-                workspace.graftedFrom = nil
-                workspace.graftedOriginID = nil
+                WorkspaceStore.restoreGraftIdentity(workspace, usedIDs: &usedIDs)
                 extracted.append(workspace)
             }
             if remaining.isEmpty {

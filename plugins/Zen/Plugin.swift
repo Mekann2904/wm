@@ -72,7 +72,9 @@ final class ZenPins: LayoutOverride {
 
     /// A click selected `window` into the pin: it becomes the centered window, un-filled.
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
-        guard entry(for: workspace, monitor: monitor) != nil else { return false }
+        guard let current = entry(for: workspace, monitor: monitor) else { return false }
+        // The target selected again, from the overview or a focus report, stays as it is.
+        guard current.record.window != window else { return true }
         entries[ObjectIdentifier(workspace)]!.record.window = window
         entries[ObjectIdentifier(workspace)]!.record.fills = false
         persist()

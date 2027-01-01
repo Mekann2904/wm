@@ -165,9 +165,6 @@ final class OverviewCoordinator: OverviewPresenting {
         allCardsTimeout?.cancel()
         allCardsTimeout = nil
         waitForAllCards = false
-        awaitingWallpaper = false
-        wallpaperPollAttempts = 0
-        cancelWallpaperPoll()
         eventRefreshScheduled = false
         lastRefreshFingerprint = nil
         presentationTimeout?.cancel()
@@ -235,6 +232,8 @@ final class OverviewCoordinator: OverviewPresenting {
     func currentRefreshFingerprint() -> RefreshFingerprint {
         let snap = host.windowDecorations.snapshot
         var hasher = Hasher()
+        hasher.combine(host.focusedWindowID ?? 0)
+        hasher.combine(selection ?? 0)
         let monitors = host.monitors
         for monitor in monitors {
             hasher.combine(monitor.id)
@@ -246,6 +245,8 @@ final class OverviewCoordinator: OverviewPresenting {
             hasher.combine(monitor.workArea.y.bitPattern)
             hasher.combine(monitor.workArea.width.bitPattern)
             hasher.combine(monitor.workArea.height.bitPattern)
+            hasher.combine(source.modelPolicy(on: monitor.id).visibleColumns)
+            hasher.combine(source.activeWorkspace(on: monitor.id)?.id ?? -1)
             let tiling = source.tilingArea(for: monitor)
             hasher.combine(tiling.x.bitPattern)
             hasher.combine(tiling.y.bitPattern)
@@ -256,11 +257,24 @@ final class OverviewCoordinator: OverviewPresenting {
             for (idx, ws) in workspaces.enumerated() {
                 hasher.combine(ws.id)
                 hasher.combine(ws.state.viewport.bitPattern)
+                hasher.combine(ws.state.focused ?? 0)
                 hasher.combine(ws.grid.isOn)
                 hasher.combine(ws.state.columns.count)
                 for col in ws.state.columns {
                     hasher.combine(col.count)
                     for id in col { hasher.combine(id) }
+                }
+                hasher.combine(ws.state.pageGroups.count)
+                for group in ws.state.pageGroups {
+                    hasher.combine(group.id)
+                    hasher.combine(group.firstColumn)
+                    hasher.combine(group.columnShares.count)
+                    for share in group.columnShares { hasher.combine(share.bitPattern) }
+                    hasher.combine(group.rowShares.count)
+                    for row in group.rowShares {
+                        hasher.combine(row.count)
+                        for share in row { hasher.combine(share.bitPattern) }
+                    }
                 }
                 hasher.combine(ws.floating.count)
                 var floatXOR: UInt64 = 0
@@ -274,9 +288,13 @@ final class OverviewCoordinator: OverviewPresenting {
                     floatXOR ^= UInt64(bitPattern: Int64(h.finalize()))
                 }
                 hasher.combine(floatXOR)
-                if let pin = host.layoutPin(monitor: monitor.id, workspaceIndex: idx) {
-                    hasher.combine(pin.window)
-                    hasher.combine(pin.solitary)
+                if let pinned = source.pinnedFrame(monitor: monitor.id, workspaceIndex: idx) {
+                    hasher.combine(pinned.pin.window)
+                    hasher.combine(pinned.pin.solitary)
+                    hasher.combine(pinned.frame.x.bitPattern)
+                    hasher.combine(pinned.frame.y.bitPattern)
+                    hasher.combine(pinned.frame.width.bitPattern)
+                    hasher.combine(pinned.frame.height.bitPattern)
                 } else {
                     hasher.combine(0 as UInt64)
                 }
@@ -370,6 +388,8 @@ final class OverviewCoordinator: OverviewPresenting {
             cancelWallpaperPoll()
             (panel.contentView as? OverlayView)?.precomposeBackdrop(image: image, progress: progress)
             redrawAll()
+            panel.contentView?.displayIfNeeded()
+            CATransaction.flush()
         } else if wallpaperPollAttempts < Self.maxWallpaperPollAttempts {
             scheduleWallpaperPoll()
         } else {
@@ -531,6 +551,7 @@ final class OverviewCoordinator: OverviewPresenting {
             mh.combine(monitorID)
             mh.combine(monitorPlan.outputWidth.bitPattern)
             mh.combine(monitorPlan.workspaces.count)
+            mh.combine(source.activeWorkspace(on: monitorID)?.state.focused ?? 0)
             workspaceCount += monitorPlan.workspaces.count
             for workspace in monitorPlan.workspaces {
                 mh.combine(workspace.active)
@@ -545,12 +566,16 @@ final class OverviewCoordinator: OverviewPresenting {
             }
             monitorXOR ^= UInt64(bitPattern: Int64(mh.finalize()))
         }
+        var finalHash = Hasher()
+        finalHash.combine(monitorXOR)
+        finalHash.combine(selection ?? 0)
+        finalHash.combine(host.focusedWindowID ?? 0)
         return PlansSignature(
             presented: openMonitorID,
             monitorCount: plans.count,
             workspaceCount: workspaceCount,
             windowCount: windowCount,
-            stateHash: Int(truncatingIfNeeded: monitorXOR)
+            stateHash: finalHash.finalize()
         )
     }
 
@@ -615,9 +640,6 @@ final class OverviewCoordinator: OverviewPresenting {
         allCardsTimeout?.cancel()
         allCardsTimeout = nil
         waitForAllCards = false
-        awaitingWallpaper = false
-        wallpaperPollAttempts = 0
-        cancelWallpaperPoll()
         eventRefreshScheduled = false
         lastRefreshFingerprint = nil
         presentationTimeout?.cancel()

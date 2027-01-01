@@ -889,6 +889,33 @@ extension SelfTest {
         check(log.arrived == [id, id] && log.refused.isEmpty,
               "removed cards send no more callbacks (arrived \(log.arrived), refused \(log.refused))")
         pictures.want(closed)
+
+        // Blank transparent buffers emitted mid-reconfigure are rejected once a card holds an image,
+        // while dark opaque frames (alpha=255) are always accepted; post-resize snapshots update
+        // static windows without overwriting a fresher live stream frame.
+        let card2 = DarwinPictures.WindowCapture(windowID: 991_090, pixelWidth: 16, pixelHeight: 16, streamWidth: 16, streamHeight: 16)
+        let opaqueDark = Self.pixelFrame(width: 16, height: 16, fill: 0, alpha: 255)
+        let blankZero = Self.pixelFrame(width: 16, height: 16, fill: 0, alpha: 0)
+        check(card2.store(opaqueDark, at: 10.0, rejectBlank: true), "a genuinely dark opaque frame is accepted")
+        let beforeBlank = card2.image()
+        check(!card2.store(blankZero, at: 10.1, rejectBlank: true), "an all-transparent transient reconfigure buffer is rejected")
+        check(card2.image() === beforeBlank, "rejecting a blank buffer keeps the previous valid thumbnail")
+        let stalePostResize = Self.plainImage(width: 16, height: 16)
+        check(!card2.storePostResizeImage(stalePostResize, capturedAt: 9.9),
+              "a post-resize snapshot older than the last live stream frame yields to the stream")
+        let freshPostResize = Self.plainImage(width: 16, height: 16)
+        check(card2.storePostResizeImage(freshPostResize, capturedAt: 10.5) && card2.image() === freshPostResize,
+              "a post-resize snapshot newer than the last stream frame refreshes a static or parked window")
+
+        // A seeded window whose first snapshot fails is marked refused so the reveal gate does not time out.
+        let seededOnly = WindowId(991_091)
+        let log2 = Arrivals()
+        pictures.arrivals = log2
+        pictures.want(PictureWant(cards: [seededOnly: PictureCard()], order: [seededOnly], frameIntervalMs: 33, stage: .open(seeds: [:])))
+        pictures.seedsLanded([(seededOnly, image)], generation: pictures.openGeneration)
+        pictures.noteFirstImage(seededOnly, nil)
+        check(log2.refused == [seededOnly], "a seeded window whose fresh first snapshot fails is reported refused")
+        pictures.want(closed)
     }
 
     mutating func bezierPort() {

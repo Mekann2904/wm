@@ -5,6 +5,7 @@ import CoreMedia
 import CoreVideo
 import Darwin
 import Foundation
+import QuartzCore
 import WmCore
 import WmKernel
 @preconcurrency import ScreenCaptureKit
@@ -162,6 +163,8 @@ package final class DarwinPictures: PicturePort {
         private var pixelBuffers: [ThumbnailPixels] = []
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
+        private var lastStreamFrameAt: CFAbsoluteTime?
+        private var reconfiguredAt: CFAbsoluteTime = 0
 
         package init(windowID: WindowId, pixelWidth: Int, pixelHeight: Int, streamWidth: Int, streamHeight: Int) {
             self.windowID = windowID
@@ -218,20 +221,58 @@ package final class DarwinPictures: PicturePort {
             return fresh
         }
 
+        /// Fast 9-point alpha probe detecting completely blank/transparent buffers that
+        /// ScreenCaptureKit transiently emits right after `SCStream.updateConfiguration` during
+        /// a window resize. Real opaque/dark windows have non-zero alpha (`0xFF`).
+        private static func isAllTransparent(
+            _ base: UnsafeRawPointer,
+            width: Int,
+            height: Int,
+            rowBytes: Int
+        ) -> Bool {
+            guard width > 0, height > 0, rowBytes >= width * 4 else { return false }
+            let xs = [width / 4, width / 2, max(0, (width * 3) / 4)]
+            let ys = [height / 4, height / 2, max(0, (height * 3) / 4)]
+            for y in ys {
+                let row = base.advanced(by: y * rowBytes)
+                for x in xs {
+                    let bgra = row.loadUnaligned(fromByteOffset: x * 4, as: UInt32.self)
+                    if (bgra & 0xFF00_0000) != 0 {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+
         /// Publishes the image and counts the frame together. Only a successful copy warrants an arrival.
-        package func store(_ frame: CVPixelBuffer, at time: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> Bool {
+        package func store(
+            _ frame: CVPixelBuffer,
+            at time: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(),
+            rejectBlank: Bool = false
+        ) -> Bool {
             lock.lock()
             defer { lock.unlock() }
             guard CVPixelBufferGetPixelFormatType(frame) == kCVPixelFormatType_32BGRA,
                 CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess
             else { return false }
             defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
-            guard let base = CVPixelBufferGetBaseAddress(frame), let pixels = acquireWritablePixels() else {
+            guard let base = CVPixelBufferGetBaseAddress(frame) else {
                 return false
             }
             let rowBytes = CVPixelBufferGetBytesPerRow(frame)
             let width = CVPixelBufferGetWidth(frame)
             let height = CVPixelBufferGetHeight(frame)
+            // Keep showing the last valid image instead of flashing or sticking on solid black
+            // when ScreenCaptureKit delivers an uninitialized transparent buffer mid-reconfigure.
+            if rejectBlank, latestImage != nil,
+                Self.isAllTransparent(base, width: width, height: height, rowBytes: rowBytes)
+            {
+                return false
+            }
+            guard let pixels = acquireWritablePixels() else {
+                return false
+            }
             let image: CGImage?
             if width == pixels.width, height == pixels.height {
                 image = pixels.copy(rows: base, rowBytes: rowBytes)
@@ -253,7 +294,47 @@ package final class DarwinPictures: PicturePort {
             latestIsSeed = false
             frames += 1
             if firstFrameAt == nil { firstFrameAt = time }
+            lastStreamFrameAt = time
             return true
+        }
+
+        func markReconfigured(at time: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
+            lock.lock()
+            reconfiguredAt = time
+            lock.unlock()
+        }
+
+        func isRecentlyReconfigured(at time: CFAbsoluteTime) -> Bool {
+            lock.lock()
+            let t = reconfiguredAt
+            lock.unlock()
+            return t > 0 && (time - t) <= 0.35
+        }
+
+        var lastReconfiguredAt: CFAbsoluteTime {
+            lock.lock()
+            defer { lock.unlock() }
+            return reconfiguredAt
+        }
+
+        /// Replaces a stale/pre-resize thumbnail with a post-resize snapshot unless the live
+        /// stream has already delivered an even fresher frame since the snapshot started.
+        package func storePostResizeImage(_ image: CGImage, capturedAt: CFAbsoluteTime) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if let lastStream = lastStreamFrameAt, lastStream >= capturedAt {
+                return false
+            }
+            latestImage = image
+            latestIsStream = false
+            latestIsSeed = false
+            return true
+        }
+
+        func hasStreamFrame(since time: CFAbsoluteTime) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return (lastStreamFrameAt ?? 0) >= time
         }
 
         /// Runs `body` with the current image while the next frame waits to be copied in.
@@ -433,6 +514,9 @@ package final class DarwinPictures: PicturePort {
     private var pendingFirstImages: Set<WindowId> = []
     private var deferredStreamSync: DispatchWorkItem?
     private var pendingStreamSync: (windows: [PreparedStream], interval: CMTime, generation: UInt64)?
+    private var pendingPostResizeIDs: Set<WindowId> = []
+    private var postResizeWork: DispatchWorkItem?
+    private var postResizeFollowUpWork: DispatchWorkItem?
     /// Coalesced stream frame arrivals waiting for one main-queue flush.
     private let arrivalLock = UnfairLock()
     private var pendingArrivals: [WindowId] = []
@@ -674,6 +758,11 @@ package final class DarwinPictures: PicturePort {
         pendingStreamSync = nil
         deferredStreamSync?.cancel()
         deferredStreamSync = nil
+        pendingPostResizeIDs.removeAll()
+        postResizeWork?.cancel()
+        postResizeWork = nil
+        postResizeFollowUpWork?.cancel()
+        postResizeFollowUpWork = nil
         pruneRetainedThumbnails(keeping: wanted)
         seedFromRetainedThumbnails(excluding: Set(seeds.keys))
         seedFromSnapshots(seeds)
@@ -714,6 +803,11 @@ package final class DarwinPictures: PicturePort {
         deferredStreamSync = nil
         pendingFirstImages.removeAll()
         pendingStreamSync = nil
+        pendingPostResizeIDs.removeAll()
+        postResizeWork?.cancel()
+        postResizeWork = nil
+        postResizeFollowUpWork?.cancel()
+        postResizeFollowUpWork = nil
         arrivalLock.lock()
         pendingArrivals.removeAll(keepingCapacity: true)
         arrivalFlushScheduled = false
@@ -961,7 +1055,13 @@ package final class DarwinPictures: PicturePort {
         _ id: WindowId, image: CGImage?, open: CFAbsoluteTime?, generation: UInt64
     ) {
         if isOpen, openGeneration == generation {
-            noteFirstImage(id, image)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let updated = noteFirstImage(id, image)
+            CATransaction.commit()
+            if updated {
+                CATransaction.flush()
+            }
             if pendingFirstImages.remove(id) != nil, pendingFirstImages.isEmpty, deferredStreamSync != nil {
                 // Schedule stream startup on the next turn so the overview reveal + CATransaction.flush
                 // triggered by noteFirstImage lands on screen before SCStream creation runs on main.
@@ -977,13 +1077,18 @@ package final class DarwinPictures: PicturePort {
         )
     }
 
-    package func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
-        guard wanted.contains(id) else { return }
+    @discardableResult
+    package func noteFirstImage(_ id: WindowId, _ image: CGImage?) -> Bool {
+        guard wanted.contains(id) else { return false }
         if let image {
-            if let capture = captures[id], capture.storeFirstImage(image) { imageArrived(id) }
-        } else if captures[id]?.image() == nil, refusedImages.insert(id).inserted {
+            if let capture = captures[id], capture.storeFirstImage(image) {
+                imageArrived(id)
+                return true
+            }
+        } else if captures[id]?.isFresh != true, refusedImages.insert(id).inserted {
             arrivals?.pictureRefused(id)
         }
+        return false
     }
 
     /// A stream's frame reached the main queue: news only in the open the stream was started in.
@@ -1344,7 +1449,9 @@ package final class DarwinPictures: PicturePort {
         // redrawing at 30 Hz left its thumbnail at its first frame). Two let it follow the window.
         configuration.queueDepth = 2
         configuration.scalesToFit = true
-        configuration.preservesAspectRatio = true
+        // Steady-state card slots match window aspect ratios 1:1; during transient resizes
+        // after an overview drop, filling the card avoids ScreenCaptureKit's black pillarbox/letterbox bars.
+        configuration.preservesAspectRatio = false
         configuration.captureResolution = .best
         return configuration
     }
@@ -1396,6 +1503,7 @@ package final class DarwinPictures: PicturePort {
             refusedImages.remove(id)
             if let capture = captures.removeValue(forKey: id) { retireStream(in: capture) }
         }
+        var resizedIDs: [WindowId] = []
         for id in wanted {
             guard let capture = captures[id] else { continue }
             let target: (width: Int, height: Int)
@@ -1449,11 +1557,114 @@ package final class DarwinPictures: PicturePort {
             )
             if capture.stream != nil {
                 let intervalChanged = capture.lastAppliedInterval != interval
+                if resized {
+                    capture.markReconfigured()
+                    resizedIDs.append(id)
+                }
                 if resized || intervalChanged {
                     applyConfiguration(to: capture, interval: interval)
                 }
             }
         }
+        if !resizedIDs.isEmpty {
+            schedulePostResizeRefresh(for: resizedIDs, interval: interval)
+        }
+    }
+
+    /// After an overview drop or column resize, AX writes complete ~15-60ms after
+    /// `syncExistingStreams` reconfigured the streams. Refreshing each resized window's
+    /// `SCContentFilter` and taking a fallback snapshot once AX settles ensures static and
+    /// off-screen parked windows (whose streams go `SCFrameStatus.idle`) always render their
+    /// new post-resize contents cleanly.
+    private func schedulePostResizeRefresh(for ids: [WindowId], interval: CMTime) {
+        pendingPostResizeIDs.formUnion(ids)
+        postResizeWork?.cancel()
+        postResizeFollowUpWork?.cancel()
+        let generation = openGeneration
+        let primary = DispatchWorkItem { [weak self] in
+            self?.runPostResizeRefresh(interval: interval, generation: generation, refreshFilters: true)
+        }
+        postResizeWork = primary
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: primary)
+
+        let followUp = DispatchWorkItem { [weak self] in
+            self?.runPostResizeRefresh(interval: interval, generation: generation, refreshFilters: false)
+        }
+        postResizeFollowUpWork = followUp
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: followUp)
+    }
+
+    private func runPostResizeRefresh(interval: CMTime, generation: UInt64, refreshFilters: Bool) {
+        guard isOpen, openGeneration == generation else { return }
+        let targetIDs = pendingPostResizeIDs.intersection(wanted)
+        if !refreshFilters {
+            pendingPostResizeIDs.removeAll()
+        }
+        guard !targetIDs.isEmpty else { return }
+
+        if refreshFilters {
+            Task(priority: .utility) { @MainActor [weak self] in
+                guard let prepared = await Self.enumerateStreams(for: targetIDs) else { return }
+                guard let self, self.isOpen, self.openGeneration == generation else { return }
+                for item in prepared {
+                    guard let capture = self.captures[item.windowID], let stream = capture.stream else { continue }
+                    capture.nativePixelScale = item.pixelScale
+                    capture.lastNativeWidth = item.nativeWidth
+                    capture.lastNativeHeight = item.nativeHeight
+                    capture.markReconfigured()
+                    do {
+                        try await stream.updateContentFilter(item.filter)
+                    } catch {
+                        FileHandle.standardError.write(
+                            Data("[wm] stream filter update failed for \(item.windowID): \(error)\n".utf8)
+                        )
+                        continue
+                    }
+                    guard self.isOpen, self.openGeneration == generation, capture.stream === stream else { continue }
+                    self.applyConfiguration(to: capture, interval: interval)
+                }
+            }
+        }
+
+        // Snapshot fallback for static / parked windows that did not emit a fresh post-resize stream frame.
+        for id in targetIDs {
+            guard let capture = captures[id] else { continue }
+            if !refreshFilters, capture.hasStreamFrame(since: capture.lastReconfiguredAt + 0.12) {
+                continue
+            }
+            let size = Self.imageRequestSize(slot: slotSizes[id])
+            let native = nativeSizes[id]
+            let op = BlockOperation()
+            op.addExecutionBlock { [weak self, weak op] in
+                guard let op, !op.isCancelled, let self else { return }
+                let capturedAt = CFAbsoluteTimeGetCurrent()
+                guard let image = self.windowImage(
+                    for: id, width: size.width, height: size.height, native: native
+                ) else { return }
+                guard !op.isCancelled else { return }
+                DispatchQueue.main.async {
+                    self.postResizeImageLanded(id, image: image, capturedAt: capturedAt, generation: generation)
+                }
+            }
+            imageQueue.addOperation(op)
+        }
+    }
+
+    private func postResizeImageLanded(
+        _ id: WindowId,
+        image: CGImage,
+        capturedAt: CFAbsoluteTime,
+        generation: UInt64
+    ) {
+        guard isOpen, openGeneration == generation, wanted.contains(id) else { return }
+        guard let capture = captures[id], capture.storePostResizeImage(image, capturedAt: capturedAt) else {
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageArrived(id)
+        CATransaction.commit()
+        CATransaction.flush()
     }
 
     private struct PreparedStream {
@@ -1621,7 +1832,8 @@ package final class DarwinPictures: PicturePort {
             else { return }
 
             let arrived = CFAbsoluteTimeGetCurrent()
-            guard capture.store(pixelBuffer, at: arrived) else { return }
+            let rejectBlank = capture.isRecentlyReconfigured(at: arrived)
+            guard capture.store(pixelBuffer, at: arrived, rejectBlank: rejectBlank) else { return }
             let surfaceWidth = CVPixelBufferGetWidth(pixelBuffer)
             let surfaceHeight = CVPixelBufferGetHeight(pixelBuffer)
             if capture.tracedSurfaceSize?.width != surfaceWidth
@@ -1693,8 +1905,16 @@ package final class DarwinPictures: PicturePort {
         arrivalFlushScheduled = false
         arrivalLock.unlock()
         guard isOpen, openGeneration == generation else { return }
+        var delivered = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         for id in ids where outputs[id]?.generation == generation {
             frameLanded(id, generation: generation)
+            delivered += 1
+        }
+        CATransaction.commit()
+        if delivered > 0 {
+            CATransaction.flush()
         }
     }
 
